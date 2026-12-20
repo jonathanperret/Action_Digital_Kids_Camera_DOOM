@@ -58,4 +58,6 @@
 #define BOARD_POWER_MENU_MS     650u   /* held this long, alone = menu key */
 #define BOARD_POWER_OFF_MS     3000u   /* held this long, alone = power the camera off */
 
+#define BOARD_RAM_ONLY 0
+
 #endif

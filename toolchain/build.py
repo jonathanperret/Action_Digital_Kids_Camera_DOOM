@@ -60,6 +60,7 @@ def main():
                          '--disable-shared','--disable-threads','--disable-libssp',
                          '--disable-libquadmath','--disable-libgomp','--disable-libatomic',
                          '--disable-libsanitizer','--with-picolibc',f'--with-sysroot={PREFIX/TARGET}']
+            common+=os.environ.get('APPOTECH_EXTRA_CONFIGURE','').split()  # local addition: host library paths
             run(common,out,env)
         targets=['all','install'] if args.stage=='binutils' else ['all-gcc','install-gcc']
         for target in targets:run(['make',f'-j{args.jobs}',target],out,env)

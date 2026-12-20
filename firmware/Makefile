@@ -2,6 +2,7 @@
 #
 #   make                              Action Vision:   build/doom.elf + build/doom.manifest.json
 #   make BOARD=silvergear-3222882     Silvergear:      build/silvergear-3222882/doom.elf + doom.manifest.json
+#   make BOARD=vision-211646          Vision Print Camera 211646 (RAM launch only): build/vision-211646/doom.elf + doom.manifest.json
 #   make clean [BOARD=...]
 #
 # The toolchain is the patched or1k-appotech-elf GCC, see ../docs/TOOLCHAIN.md. It is looked up in ../toolchain/install
@@ -19,7 +20,7 @@ OBJDUMP := $(CROSS)objdump
 SIZE    := $(CROSS)size
 
 BOARD   ?= action-vision
-BOARDS  := action-vision silvergear-3222882
+BOARDS  := action-vision silvergear-3222882 vision-211646
 ifeq ($(filter $(BOARD),$(BOARDS)),)
 $(error BOARD must be one of: $(BOARDS))
 endif
@@ -41,7 +42,7 @@ endif
 
 # Where the engine goes. overlay: an overlay in the codec bank, copied from flash at start-up (the Vision's SPI image). flat: loaded code in the
 # extra bank behind the SDK's, its zeroed state in the codec bank (the Silvergear: its flash has no room for the overlay table). Needs EXTRA_CODE=1.
-LAYOUT ?= $(if $(filter silvergear-3222882,$(BOARD)),flat,overlay)
+LAYOUT ?= $(if $(filter silvergear-3222882 vision-211646,$(BOARD)),flat,overlay)
 ifeq ($(filter $(LAYOUT),overlay flat),)
 $(error LAYOUT must be overlay or flat)
 endif
@@ -65,7 +66,8 @@ APX_USB_MSC ?= 0
 # libappotech.a is an archive: only the members the link actually references end up in the image. The SDK sources the DOOM image
 # never calls (camera, JPEG, microphone, LVGL glue ...) therefore cost nothing; they are compiled anyway so that a new use is one
 # reference away. Per board / per USB stack choices:
-DISPLAY_SRC := $(if $(filter silvergear-3222882,$(BOARD)),display_st7789.c,display.c)
+# vision-211646: NV3030B panel on the Silvergear's bus, same driver with its own panel.inc
+DISPLAY_SRC := $(if $(filter silvergear-3222882 vision-211646,$(BOARD)),display_st7789.c,display.c)
 # the printer's render/photo/reference files include the Silvergear's board .inc files and are only built there (as in the SDK Makefile)
 ONLY_SILVERGEAR := printer_render.c photo_prepare.c printer_reference.S
 SDK_C       := $(filter-out usb.c display.c display_st7789.c $(if $(filter silvergear-3222882,$(BOARD)),,$(ONLY_SILVERGEAR)),$(notdir $(wildcard $(SDK)/src/*.c))) $(DISPLAY_SRC)
@@ -85,7 +87,7 @@ endif
 ENGINE_SKIP := $(GBA)/source/doom_iwad.c $(GBA)/source/i_audio.c
 ENGINE_SRCS := $(filter-out $(ENGINE_SKIP),$(wildcard $(GBA)/source/*.c))
 # Board-specific port files: input_<tag>.c is the key mapping (exactly one is built).
-BOARD_TAG   := $(if $(filter silvergear-3222882,$(BOARD)),silvergear,action)
+BOARD_TAG   := $(if $(filter silvergear-3222882,$(BOARD)),silvergear,$(if $(filter vision-211646,$(BOARD)),vision211646,action))
 PORT_ALL    := $(wildcard $(PORT)/*.c) $(wildcard $(PORT)/*.S)
 PORT_SRCS   := $(filter-out $(PORT)/input_%.c,$(PORT_ALL)) $(PORT)/input_$(BOARD_TAG).c
 DOOM_OBJS   := $(patsubst %,$(BUILD)/doom/%.o,$(notdir $(ENGINE_SRCS) $(PORT_SRCS)))

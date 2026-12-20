@@ -26,6 +26,8 @@
 #include "lprintf.h"
 
 #include "plat.h"
+#include "music_fm.h"
+#include "music_data.inc"
 
 const int snd_samplerate = 16000;
 
@@ -48,6 +50,7 @@ static int      sound_ready;
 static int16_t  mixbuf[2][MIX_BLOCK] DOOM_BUFFER;
 static unsigned next_block;
 static int      lump_cache[NUMSFX];
+static int32_t  musbuf[MIX_BLOCK] DOOM_BUFFER;   /* the music of one block, summed with the effects in mix_block() */
 
 #if DOOM_STATS
 uint32_t audio_blocks_mixed;
@@ -110,12 +113,14 @@ int I_StartSound(int id, int channel, int vol, int sep)
 
 static void mix_block(int16_t *dst)
 {
-    int any = 0;
+    int any = mus_playing();
     for (unsigned ch = 0; ch < NUM_CHANNELS; ch++) any |= chans[ch].active;
     if (!any) { memset(dst, 0, MIX_BLOCK * sizeof(int16_t)); return; }
+    memset(musbuf, 0, sizeof musbuf);
+    mus_render(musbuf, MIX_BLOCK);
 
     for (unsigned i = 0; i < MIX_BLOCK; i++) {
-        int32_t acc = 0;
+        int32_t acc = musbuf[i];
         for (unsigned ch = 0; ch < NUM_CHANNELS; ch++) {
             chan_t *c = &chans[ch];
             if (!c->active) continue;
@@ -167,13 +172,20 @@ void I_InitSound(void)
     const int e = apx_audio_init();
     if (e) { lprintf(LO_INFO, "I_InitSound: audio init failed (%d), sound off", e); return; }
     apx_audio_volume(OUTPUT_VOLUME);
+    mus_init(genmidi_instruments);
     sound_ready = 1;
     lprintf(LO_INFO, "I_InitSound: DAC ready, %u Hz mono", MIX_RATE);
 }
 
-/* Music: DOOM's MUS needs a synthesizer, which is a poor trade on a core that is busy rendering. Effects only. */
-void I_PlaySong(int handle, int looping) { (void)handle; (void)looping; }
-void I_PauseSong(int handle)             { (void)handle; }
-void I_ResumeSong(int handle)            { (void)handle; }
-void I_StopSong(int handle)              { (void)handle; }
-void I_SetMusicVolume(int volume)        { (void)volume; }
+/* Music: the MUS scores and the GENMIDI instruments are built in (music_data.inc, from the shareware IWAD; the trimmed WAD has none),
+ * played by a small FM synthesizer (music_fm.c) and summed with the effects in mix_block(). Only the tracks this one-map build can reach. */
+void I_PlaySong(int handle, int looping)
+{
+    if (handle == mus_e1m1) mus_play(mus_e1m1_score, sizeof mus_e1m1_score, looping);
+    else if (handle == mus_intro || handle == mus_introa) mus_play(mus_introa_score, sizeof mus_introa_score, looping);
+    else mus_stop();
+}
+void I_PauseSong(int handle)             { (void)handle; mus_pause(1); }
+void I_ResumeSong(int handle)            { (void)handle; mus_pause(0); }
+void I_StopSong(int handle)              { (void)handle; mus_stop(); }
+void I_SetMusicVolume(int volume)        { mus_volume(volume); }

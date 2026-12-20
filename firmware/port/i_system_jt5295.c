@@ -284,6 +284,9 @@ void I_Quit_e32(void)
 /* Restart after the last map of the (single map) WAD; the SDK's graceful reboot restarts the image. */
 void I_Reboot_console(void)
 {
+#if BOARD_RAM_ONLY
+    return;                    /* a reboot would leave the RAM image for the stock firmware: g_game.c restarts the map instead */
+#endif
     (void)apx_reboot();
     for (;;) plat_poll();
 }

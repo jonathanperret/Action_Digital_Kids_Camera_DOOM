@@ -57,4 +57,6 @@
 /* Key handling: input_silvergear.c (one key at a time, no UP/DOWN). */
 #define BOARD_INPUT_SILVERGEAR 1
 
+#define BOARD_RAM_ONLY 0
+
 #endif

@@ -719,8 +719,13 @@ void G_DoCompleted (void)
 {
     _g->gameaction = ga_nothing;
 
-    if (!G_NextMapExists())
-        I_Reboot_console();        // does not return
+    if (!G_NextMapExists()) {
+        I_Reboot_console();        // does not return where the image is in flash
+        /* Changed for the Vision Print Camera 211646: its image only lives in RAM, so a reboot would
+         * end in the camera's own firmware. There I_Reboot_console() returns and the map starts again. */
+        G_DeferedInitNew(_g->gameskill, _g->gameepisode, _g->gamemap);
+        return;
+    }
 
     if (_g->playeringame)
         G_PlayerFinishLevel(0);        // take away cards and stuff
