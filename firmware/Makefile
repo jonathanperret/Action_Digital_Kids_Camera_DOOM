@@ -137,7 +137,11 @@ FORCE:
 $(BUILD)/buildid.stamp: FORCE | $(BUILD)
 	@echo $(BUILD_ID) > $@.tmp; if cmp -s $@.tmp $@; then rm $@.tmp; else mv $@.tmp $@; fi
 $(BUILD)/sdk/debug.o $(BUILD)/sdk/trace.o $(BUILD)/doom/main.c.o: $(BUILD)/buildid.stamp
-all: $(BUILD)/doom.manifest.json
+all: $(BUILD)/doom.manifest.json $(if $(filter flat,$(LAYOUT)),$(BUILD)/DOOM.APX)
+
+# One file for the memory card, game data included (downloaded once into $(BUILD); WAD=file uses another one).
+$(BUILD)/DOOM.APX: $(BUILD)/doom.manifest.json ../tools/pack_apx.py $(WAD)
+	python3 ../tools/pack_apx.py $< --sdk "$(SDK)" --output $@ $(if $(WAD),--wad "$(WAD)")
 
 $(BUILD) $(BUILD)/sdk $(BUILD)/doom $(BUILD)/tusb:
 	mkdir -p $@

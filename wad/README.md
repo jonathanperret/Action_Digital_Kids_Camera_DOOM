@@ -30,6 +30,8 @@ The firmware wants the processed format: lump data 4-byte aligned, level geometr
 ## Putting it on the camera
 
 * **SD card:** copy `doom1_e1m1.wad` to the root of a FAT/exFAT card and name it `DOOM.WAD`.
+* **In a `DOOM.APX` file** for the SDK's card launcher (`examples/sd-boot`): made by `make` for boards with the flat layout, or by
+  `tools/pack_apx.py`. The compressed data is loaded with the program, which unpacks it in RAM; no `DOOM.WAD` is needed.
 * **In the firmware image:** `tools/spi_pack.py --wad wad/doom1_e1m1.wad` embeds a deflate-compressed copy (681 KB) in the free flash.
   It is used when there is no card, or no `DOOM.WAD` on it.
 * **Over USB, while developing:** `tools/load_wad.py wad/doom1_e1m1.wad`.

@@ -120,6 +120,53 @@ static int load_wad_from_flash(void)
     return rc;
 }
 
+/*
+ * A compressed copy that came with the image, in a DOOM.APX file (tools/pack_apx.py, which describes the layout): it ends at the end of
+ * the WAD buffer and is unpacked to its start. The packer made sure that the output stays behind the input. Afterwards the ordinary
+ * footer is written, as if the WAD had been sent over USB.
+ */
+#define PACKED_MAGIC 0x50495a44u    /* bytes "DZIP" */
+
+static struct { const uint8_t *next, *end; } image_in;
+
+static int image_refill(void *ctx, const uint8_t **b, const uint8_t **e)
+{
+    (void)ctx;
+    const size_t left = (size_t)(image_in.end - image_in.next);
+    if (!left) return 1;
+    *b = image_in.next;
+    image_in.next += left > 4096u ? 4096u : left;
+    *e = image_in.next;
+    plat_poll();
+    return 0;
+}
+
+/* Returns 0 on success, 1 if the image brought no WAD, -1 if it did and it is damaged. */
+static int load_wad_from_image(void)
+{
+    uint32_t *f = (uint32_t *)(__wad_buffer_end - FOOTER_SIZE);
+    const size_t capacity = (size_t)(__wad_buffer_end - __wad_buffer_start) - FOOTER_SIZE;
+    const uint32_t length = f[1], raw = f[3];
+    if (f[0] != PACKED_MAGIC || length != ~f[2]) return 1;
+    f[0] = 0;                           /* the packed copy is overwritten below: never use it twice */
+    if (length < 8 || length > capacity || (length & 3u) || raw < 12 || raw > capacity) return -1;
+    const uint8_t *packed = (const uint8_t *)f - length;
+    const uint32_t crc = *(const uint32_t *)packed;
+    plat_status("DOOM", "UNPACKING DATA", "", 0);
+    image_in.next = packed + 4;
+    image_in.end = (const uint8_t *)f;
+    const uint32_t t0 = plat_ms();
+    const long n = inflate_raw(__wad_buffer_start, raw, image_refill, 0);
+    if (n != (long)raw || crc32_update(0, __wad_buffer_start, raw) != crc) {
+        printf("packed WAD damaged: inflate returned %ld\n", n);
+        return -1;
+    }
+    f[0] = 0x44415744u; f[1] = raw; f[2] = ~raw; f[3] = 0;     /* "DWAD": see ram_wad_length */
+    doom_iwad_len = raw;
+    printf("WAD unpacked from the image: %u bytes in %u ms\n", (unsigned)raw, (unsigned)(plat_ms() - t0));
+    return 0;
+}
+
 /* The card is mounted: read BOARD_WAD_PATH into the WAD buffer. On failure returns -1 and leaves a two-line reason in
  * sd_err_1/sd_err_2 (drawn by the caller only if there is nothing to fall back to). */
 static const char *sd_err_1, *sd_err_2;
@@ -185,6 +232,10 @@ int plat_load_wad(void)
         printf("WAD already in RAM (%u bytes), SD card not used\n", doom_iwad_len);
         return 0;
     }
+
+    const int packed = load_wad_from_image();
+    if (packed == 0) return 0;
+    if (packed < 0) { plat_status("DOOM", "GAME DATA DAMAGED", "COPY DOOM.APX AGAIN", 1); return -1; }
 
     plat_status("DOOM", "INSERT SD CARD WITH", "DOOM.WAD", 0);
     for (unsigned attempt = 0;; attempt++) {
