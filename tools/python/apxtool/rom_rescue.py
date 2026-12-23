@@ -16,7 +16,7 @@ import struct
 import time
 from pathlib import Path
 
-from .errors import ApxError, DeviceError, TransferError
+from .errors import ApxError, DeviceError, TransferError, UnsafeOperation
 from .flash import _write_new_file
 from .flasher import PM_REGISTERS, SRAM, WATCHDOG_SPR, PayloadFlash, default_payload
 from .sdk_flash import CAPACITY
@@ -245,6 +245,8 @@ def action_verify(client, attempt, image):
 def action_restore(client, attempt, image, backup, expected_sha256, log=_flush_print):
     """Back up the chip, then restore ``image`` (header sector last, per-sector verify)."""
     client.require_writable()
+    if client.capacity != CAPACITY:
+        raise UnsafeOperation(f"the chip holds {client.capacity >> 20} MiB; restore writes 2 MiB chips only")
     backup = Path(backup)
     if attempt > 1:
         backup = backup.with_name(f"{backup.name}.retry{attempt}")

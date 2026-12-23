@@ -253,9 +253,9 @@ class PayloadFlash(FlashClient):
         return self.hello().size
 
     def require_writable(self):
-        if self.jedec_id != JEDEC:
+        if self.geometry is None:
             identity = self.jedec_id.hex() if self.jedec_id is not None else "not probed"
-            raise UnsafeOperation(f"flash {identity} is read-only; erase/program require JEDEC {JEDEC.hex()}")
+            raise UnsafeOperation(f"flash {identity} is read-only; erase/program require capacity code 0x15 or 0x16")
 
     # -- FlashClient / flash.FlashBackend interface ----------------------------------------
     def _request(self, command, payload=b""):
@@ -263,8 +263,8 @@ class PayloadFlash(FlashClient):
             return json.dumps({
                 "jedec": int.from_bytes(self.jedec_id, "big") if self.jedec_id is not None else None,
                 "capacity": self.geometry.size if self.geometry else None,
-                "host_read_only": self.jedec_id != JEDEC,
-                "write_protocol": 1 if self.jedec_id == JEDEC else 0,
+                "host_read_only": self.geometry is None,
+                "write_protocol": 1 if self.geometry else 0,
                 "backend": "flasher-" + self.region.name,
             }).encode()
         if command == 1:
