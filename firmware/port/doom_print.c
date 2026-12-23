@@ -31,7 +31,7 @@
 #include <appotech/power.h>
 #include <appotech/camera.h>
 #include <appotech/printer.h>
-#include "../sdk/src/printer_image.h"
+#include <src/printer_image.h>
 
 #define SRC_W  BOARD_DOOM_WIDTH
 #define SRC_H  BOARD_DOOM_HEIGHT

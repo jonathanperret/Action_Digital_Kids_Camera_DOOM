@@ -203,4 +203,4 @@ SDK's `research/silvergear/spi-install-plan.md` (Result log). That path was not 
 Things that made SPI cold boots fail while the SDK was being written, in case a modified image misbehaves: the BootROM leaves its
 watchdog armed (the SDK feeds it from the first instruction), the PM chip needs its stock power sequence on every cold boot
 (`apx_power_domain_enable`), USB needs two registers the BootROM sets, and the timer-control gate opens a fixed time after
-reset (the SDK retries for up to 3 s). `firmware/sdk/src/runtime.c` does all of it; do not strip it.
+reset (the SDK retries for up to 3 s). `appotech-sdk/src/runtime.c` does all of it; do not strip it.

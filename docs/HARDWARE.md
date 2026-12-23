@@ -3,7 +3,7 @@
 Two cameras, one SoC. The first sections describe the Vision (`XYX-001-5295C_V03`); the Silvergear's differences, including its thermal printer,
 are in [The Silvergear](#the-silvergear) at the end. What is written here was reconstructed from the stock firmware and verified on the device; there is no
 datasheet. The register-level detail, with the stock-firmware address each fact came from, is in the SDK's research notes
-(`appotech-sdk/research/*.md`); the code that implements it is `firmware/sdk/src/`.
+(`appotech-sdk/research/*.md`); the code that implements it is its `src/`.
 
 ## Board
 
@@ -70,7 +70,7 @@ YUV (NV21) planes in RAM --> compositor/scaler (SPR 0xc800) --> LCD controller (
 with a window of +-29. POWER is digital PB0, high when pressed. Only one ladder key is distinguishable at a time. The SDK debounces
 (20 ms) and wants a poll at least every 5 ms. **The DOOM engine polls once per rendered frame (about 28 ms)**, which the SDK's new ADC reader
 could not cope with (a conversion needs three polls a tick apart and used to time out after 5 ms, so no key was ever read, with `debug gpio
-info` showing `adc 65535` and a rising `adc_timeouts`). The vendored copy has an opt-in `APX_ADC_SPARSE_POLL` (see `firmware/sdk/README.md`).
+info` showing `adc 65535` and a rising `adc_timeouts`). The SDK has an opt-in `APX_ADC_SPARSE_POLL` for this (branch `vision-211646`, `src/adc.c`).
 
 ## Audio
 
@@ -96,7 +96,7 @@ progress display. **Writing to SDHC is untested.**
 
 ## Power
 
-An always-powered power-management chip (driven through `firmware/sdk/src/power.c`): after a power cycle the SDK must run the stock sequence
+An always-powered power-management chip (driven through `appotech-sdk/src/power.c`): after a power cycle the SDK must run the stock sequence
 (`apx_power_domain_enable`) or USB/keep-alive is lost. `apx_power_off()` is the supported way to turn the camera off; the port
 calls it after POWER is held for 3 s.
 

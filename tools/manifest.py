@@ -18,6 +18,7 @@ p.add_argument('--heap',type=int,default=16384)
 p.add_argument('--cpu-mhz',type=int,choices=(96,144),default=144)
 p.add_argument('--full-speed',type=int,choices=(0,1),default=0)
 p.add_argument('--prefix',type=Path,default=Path(__file__).resolve().parents[1]/'toolchain/install')
+p.add_argument('--sdk',type=Path,default=Path(__file__).resolve().parents[2]/'appotech-sdk',help='the appotech-sdk the image was built on')
 args=p.parse_args()
 sdk=Path(__file__).resolve().parents[1]
 prefix=args.prefix.resolve()
@@ -68,7 +69,7 @@ with args.elf.open('rb') as stream:
        (lvgl_code and lvgl_code['sh_size']) or (lvgl_tables and lvgl_tables['sh_size']):
         reservations.append([0x022e0000,0x120000])
     if fatfs_section and fatfs_section['sh_size']:
-        provenance['fatfs']={'version':'R0.16','sha256':{name:hashlib.sha256((sdk/'firmware/sdk/third_party/fatfs'/name).read_bytes()).hexdigest() for name in ('ff.c','ff.h','ffconf.h','ffunicode.c','diskio.h')}}
+        provenance['fatfs']={'version':'R0.16','sha256':{name:hashlib.sha256((args.sdk/'third_party/fatfs'/name).read_bytes()).hexdigest() for name in ('ff.c','ff.h','ffconf.h','ffunicode.c','diskio.h')}}
     for index,segment in enumerate(elf.iter_segments()):
         if segment['p_type']!='PT_LOAD':continue
         address,size=segment['p_vaddr'],segment['p_memsz']
@@ -121,7 +122,7 @@ with args.elf.open('rb') as stream:
         camera_tables=elf.get_section_by_name('.camera_tables')
         manifest['camera_code']={'address':camera_code['sh_addr'],'bytes':camera_code['sh_size'],
             'table_bytes':camera_tables['sh_size'] if camera_tables else 0,
-            'sensor_init_sha256':hashlib.sha256((sdk/('firmware/sdk/boards/silvergear-3222882/sensors.inc' if args.board=='silvergear-3222882' else 'firmware/sdk/src/camera_sensor.inc')).read_bytes()).hexdigest()}
+            'sensor_init_sha256':hashlib.sha256((args.sdk/('boards/silvergear-3222882/sensors.inc' if args.board=='silvergear-3222882' else 'src/camera_sensor.inc')).read_bytes()).hexdigest()}
     if lvgl_code and lvgl_code['sh_size']:
         manifest['lvgl']={'address':lvgl_code['sh_addr'],'bytes':lvgl_code['sh_size'],
             'table_address':lvgl_tables['sh_addr'] if lvgl_tables else 0,

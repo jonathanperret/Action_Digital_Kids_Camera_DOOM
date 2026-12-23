@@ -40,7 +40,7 @@ and call a function in the BootROM) were first documented in a [Habr article on 
 ## What is not known
 
 * Whether the chip is a variant of a known AppoTech/Buildwin part. No other public documentation of the register map exists
-  beyond what the SDK in `firmware/sdk/src/*.c` records (every register use is traced to a stock-firmware address in
+  beyond what the SDK in `appotech-sdk/src/*.c` records (every register use is traced to a stock-firmware address in
   `appotech-sdk/research/`).
 * Exceptions only partly reach software: faults the SDK catches (bus error, illegal instruction, ...) are recorded and reset the
   chip, but `l.sys`, `l.trap`, reserved opcodes and unmapped reads stall or reset without a trace.

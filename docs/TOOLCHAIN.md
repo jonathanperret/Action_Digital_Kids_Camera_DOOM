@@ -18,7 +18,7 @@ patches live in `toolchain/patches/` and are pinned by hash in `toolchain/source
 | picolibc | - | native-endian profile, no-delay `setjmp`, integer `printf` with `long long` |
 
 The soft multiply/divide are a conservative choice made before it was known that the chip implements `l.mul`/`l.div`. The DOOM
-port keeps that compiler and overrides the libgcc entry points instead: [`firmware/sdk/src/hwmuldiv.S`](../firmware/sdk/src/hwmuldiv.S)
+port keeps that compiler and overrides the libgcc entry points instead: `src/hwmuldiv.S` of the SDK
 (part of the SDK, `make HW_MULDIV=0` turns it off there) defines `__mulsi3`, `__udivsi3`, `__divsi3`, `__umodsi3` and `__modsi3` with the hardware instructions. Because that object is linked
 before libgcc, the archive members are never pulled in and every `*`, `/` and `%` in the engine, FatFs and picolibc becomes a call
 to a three-instruction function. Measured on the camera with `tools/probe/muldiv-test` (700 known-answer vectors, then timing; loop and

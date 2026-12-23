@@ -10,7 +10,8 @@ stock firmware is replaced over the USB port already on the board, and it can be
 Both are built around the same undocumented **JT5295** QFN64 SoC. There is no datasheet and no vendor documentation for
 it. Everything in this repository - the register map, the display DMA path, the button ladder, the audio queue - was
 reconstructed from the stock firmware and verified on the device, in the companion SDK this repository vendors
-([`firmware/sdk`](firmware/sdk)). The BootROM protocol turned out to match AppoTech's "AX" command set, so the earlier
+([`appotech-sdk`](https://github.com/jonathanperret/appotech-sdk/tree/vision-211646), which on this branch is
+cloned beside this repository, with its TinyUSB submodule). The BootROM protocol turned out to match AppoTech's "AX" command set, so the earlier
 [reverse engineering write-up by a Russian blog](https://habr.com/ru/companies/ruvds/articles/779626/) is the reference for
 reading and writing addresses and, importantly, executing code over USB. See [docs/SOC_IDENTIFICATION.md](docs/SOC_IDENTIFICATION.md).
 
@@ -41,7 +42,7 @@ reading and writing addresses and, importantly, executing code over USB. See [do
   tics in a two-minute random-walk test (Vision); about 35 fps with the picture scaled up to the larger panel (Silvergear)
 * **144 MHz** core clock, matching stock, with the caches on
 * **Hardware multiply and divide.** The SDK's compiler profile uses software `mul`/`div`; the JT5295 has `l.mul`, `l.div` and
-  `l.divu` (the stock firmware uses them), so [`firmware/sdk/src/hwmuldiv.S`](firmware/sdk/src/hwmuldiv.S) replaces libgcc's
+  `l.divu` (the stock firmware uses them), so `src/hwmuldiv.S` of the SDK replaces libgcc's
   routines and `FixedMul` is built from four `l.mul`
 * **Sound effects**, mixed in software and streamed to the DAC with the hardware's next-block queue, so blocks follow each
   other without a gap
@@ -175,7 +176,7 @@ The image is a single GBADoom engine overlay (~660 KB) plus the SDK's runtime wi
 SDK's printer and peripheral code does not fit the runtime window and sits in the extra RAM bank (`EXTRA_CODE=1`, the default for that
 board); the Vision keeps everything in the runtime window so that its SPI image stays small. The DOOM-specific board constants (panel,
 scaling, text layout, button timing, print on/off) are in `firmware/boards/<board>/doom_board.h`; the SDK's own board file is
-`firmware/sdk/boards/<board>/board.h` (a different name on purpose: both are on the include path).
+`boards/<board>/board.h` of the SDK (a different name on purpose: both are on the include path).
 
 The WAD is built from the reference port's processed E1M1 WAD with [`tools/wad_trim.py`](tools/wad_trim.py); the result,
 `wad/doom1_e1m1.wad`, is in the repository.
@@ -249,7 +250,6 @@ firmware/          the DOOM firmware, standalone build
   boards/          per-board constants (doom_board.h: panel, scaling, text layout, WAD path, button timing)
     action-vision/
     silvergear-3222882/
-  sdk/             the JT5295 SDK (MIT, vendored, see sdk/README.md): runtime, TinyUSB, display, SD, audio, buttons, SPI, printer
   port/            GBADoom's platform layer: video, time, per-board input (input_*.c), sound mixer, WAD loading, printing
   GBADoom/         vendored engine + engine-patches.diff
   linker/          the memory map
@@ -286,7 +286,7 @@ images/            hardware photos, shop pages and screenshots
 ## Licence
 
 GPL v2 for the DOOM image (`firmware/port`, `firmware/GBADoom`), inherited from GBADoom and the DOOM source release. The core
-SDK (`firmware/sdk`) remains MIT so it can be reused in other projects. See [LICENSE](LICENSE).
+SDK (`appotech-sdk`) remains MIT so it can be reused in other projects. See [LICENSE](LICENSE).
 
 The contents of `dumps/` are neither ours nor GPL - they are the vendor's stock firmware, included so the reverse engineering
 can be checked. See [dumps/README.md](dumps/README.md).

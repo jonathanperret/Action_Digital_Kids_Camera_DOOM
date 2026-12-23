@@ -16,7 +16,7 @@ functions in `firmware/port/`:
 | `doom_print.c` (+ `plat_print.h`) | Silvergear: print the current frame on the thermal printer; a stub where `BOARD_HAS_PRINTER` is 0 |
 | `i_sound_jt5295.c` | the 8-channel mixer and the gapless DAC block queue (`plat_audio_suspend` for blocking jobs) |
 | `w_sd_wad.c`, `inflate.c` | WAD loading: RAM footer (USB), SD card, deflated copy in flash |
-| `fixed_hw.h` | `FixedMul` from four `l.mul` (the libgcc entry points are `firmware/sdk/src/hwmuldiv.S`, part of the SDK) |
+| `fixed_hw.h` | `FixedMul` from four `l.mul` (the libgcc entry points are `src/hwmuldiv.S`, part of the SDK) |
 
 `GBADoom/engine-patches.diff` lists the nine engine files that differ from upstream, with the reason in a comment at each change.
 
@@ -79,11 +79,11 @@ functions in `firmware/port/`:
 
 ## Another board with the same SoC
 
-Everything specific to a board is in three places: `firmware/sdk/boards/<board>/board.h` (the SDK's pins, ADC ladder values, panel, SD, SPI,
+Everything specific to a board is in three places: `appotech-sdk/boards/<board>/board.h` (the SDK's pins, ADC ladder values, panel, SD, SPI,
 printer; belongs to the SDK), `firmware/boards/<board>/doom_board.h` (what the port adds: panel geometry, scaling, text layout, WAD path, button timing,
 `BOARD_HAS_PRINTER`), and one key mapping, `firmware/port/input_<tag>.c`. The Silvergear was added this way. To add a board:
 
-1. Get the SDK's board working first (`appotech-sdk`: display, buttons, SD, power); copy `boards/<board>/` into `firmware/sdk/boards/`.
+1. Get the SDK's board working first (`appotech-sdk`: display, buttons, SD, power).
 2. Write `firmware/boards/<board>/doom_board.h`: copy the closest one, set `BOARD_LCD_*`, `BOARD_NV21_PITCH` (a multiple of 32), the text/progress layout and the
    POWER timings. If the panel is not 220x176, either crop (`BOARD_CROP_X`) or add a scaled path like `BOARD_SCALE_8_3`.
 3. Write `firmware/port/input_<tag>.c` (`plat_input_init` and `I_ProcessKeyEvents`, building a key mask for `plat_post_keys`), and add the board to `BOARDS`

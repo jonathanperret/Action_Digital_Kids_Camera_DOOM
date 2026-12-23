@@ -26,7 +26,12 @@ $(error BOARD must be one of: $(BOARDS))
 endif
 # Action Vision keeps the historical build/ directory; every other board gets build/<board>/.
 BUILD   := $(if $(filter action-vision,$(BOARD)),build,build/$(BOARD))
-SDK     := sdk
+# The SDK is not in this repository: branch vision-211646 of github.com/jonathanperret/appotech-sdk (with third_party/tinyusb
+# initialised), looked up beside this repository; override with SDK=/path.
+SDK     ?= $(abspath $(ROOT)/../appotech-sdk)
+ifeq ($(wildcard $(SDK)/src/startup.S),)
+$(error no SDK in $(SDK): clone appotech-sdk there or give SDK=/path)
+endif
 BOARDDIR:= boards/$(BOARD)
 GBA     := GBADoom
 PORT    := port
@@ -50,7 +55,7 @@ ifeq ($(LAYOUT)$(EXTRA_CODE),flat0)
 $(error LAYOUT=flat needs EXTRA_CODE=1)
 endif
 
-# SDK options (see sdk/README.md for what they mean)
+# SDK options (see the SDK's README.md for what they mean)
 OPT_SDK  ?= -Os
 HEAP_SIZE ?= 12288
 USB_VID  ?= 0x1908
@@ -70,8 +75,10 @@ APX_USB_MSC ?= 0
 DISPLAY_SRC := $(if $(filter silvergear-3222882 vision-211646,$(BOARD)),display_st7789.c,display.c)
 # the printer's render/photo/reference files include the Silvergear's board .inc files and are only built there (as in the SDK Makefile)
 ONLY_SILVERGEAR := printer_render.c photo_prepare.c printer_reference.S
-SDK_C       := $(filter-out usb.c display.c display_st7789.c $(if $(filter silvergear-3222882,$(BOARD)),,$(ONLY_SILVERGEAR)),$(notdir $(wildcard $(SDK)/src/*.c))) $(DISPLAY_SRC)
-SDK_S       := $(filter-out startup.S $(if $(filter silvergear-3222882,$(BOARD)),,$(ONLY_SILVERGEAR)),$(notdir $(wildcard $(SDK)/src/*.S)))
+# SDK layers this port has no use for (LVGL, stb_image, C++, POSIX files, program launcher); some need headers that are not on our path.
+SDK_UNUSED  := lvgl_port.c image.c cxx_runtime.c posix_dir.c posix_fatfs.c app_launch.c app_launch_tramp.S
+SDK_C       := $(filter-out usb.c display.c display_st7789.c $(SDK_UNUSED) $(if $(filter silvergear-3222882,$(BOARD)),,$(ONLY_SILVERGEAR)),$(notdir $(wildcard $(SDK)/src/*.c))) $(DISPLAY_SRC)
+SDK_S       := $(filter-out startup.S $(SDK_UNUSED) $(if $(filter silvergear-3222882,$(BOARD)),,$(ONLY_SILVERGEAR)),$(notdir $(wildcard $(SDK)/src/*.S)))
 SDK_OBJS    := $(patsubst %.c,$(BUILD)/sdk/%.o,$(SDK_C)) $(patsubst %.S,$(BUILD)/sdk/%.o,$(SDK_S))
 FATFS_OBJS  := $(BUILD)/sdk/ff.o $(BUILD)/sdk/ffunicode.o
 # TinyUSB glue + stack: one unit, partial-linked into usb_all.o under LTO so the linker script can place it by name (see sdk Makefile).
@@ -107,9 +114,9 @@ SDKDEFS := -DAPX_NO_STORAGE_COMMAND -DAPX_BUILD_ID='"$(BUILD_ID)"' -DAPX_USB_VID
     -DAPX_NO_CACHE_ENABLE=0 -DAPX_USB_ENUM_TIMEOUT_TICKS=0 -DAPX_SPI_TRACE_RING_ONLY=0 -DAPX_LVGL_INSTRUMENT=0 \
     -DAPX_LAUNCH_READS=0 -DAPX_LAUNCH_WDT_STOP=0 '-DAPX_LAUNCH_READ_LIST=0xd800' \
     -DAPX_USB_TINYUSB=1 -DAPX_USB_MSC=$(APX_USB_MSC) -DAPX_USB_UVC=0 -DAPX_USB_UAC=0 \
-    -DAPX_ADC_SPARSE_POLL=1
+    -DAPX_ADC_SPARSE_POLL=1 -DFF_CODE_PAGE=437
 # src/tusb holds tusb_config.h; TinyUSB's own headers are -isystem so only our code is held to -Werror
-SDKINC  := -I$(SDK)/include -I$(SDK)/boards/$(BOARD) -I$(SDK)/third_party/fatfs -I$(SDK)/src/tusb -isystem $(TINYUSB)
+SDKINC  := -I$(SDK) -I$(SDK)/include -I$(SDK)/boards/$(BOARD) -I$(SDK)/third_party/fatfs -I$(SDK)/src/tusb -isystem $(TINYUSB)
 SDK_CFLAGS := -g $(OPT_SDK) $(COMMON) -Werror $(SDKINC) $(SDKDEFS)
 # Objects the linker script places by file name must stay out of LTO (same list as the SDK's own Makefile).
 SDK_LTO_CFLAGS := $(SDK_CFLAGS) -flto -fuse-linker-plugin
@@ -194,7 +201,7 @@ $(BUILD)/doom.elf: $(BUILD)/sdk/startup.o $(DOOM_OBJS) $(BUILD)/libappotech.a $(
 
 $(BUILD)/doom.manifest.json: $(BUILD)/doom.elf ../tools/manifest.py ../tools/check_clock_elf.py
 	python3 ../tools/check_clock_elf.py $< --output $(BUILD)/doom.clock-check.json
-	python3 ../tools/manifest.py $< --prefix "$(PREFIX)" --build-id $(BUILD_ID) --vid $(USB_VID) --pid $(USB_PID) \
+	python3 ../tools/manifest.py $< --prefix "$(PREFIX)" --sdk "$(SDK)" --build-id $(BUILD_ID) --vid $(USB_VID) --pid $(USB_PID) \
 	    --opt=$(OPT_SDK) --lto=1 --heap $(HEAP_SIZE) --full-speed 0 --cpu-mhz $(CPU_MHZ) --board $(BOARD)
 
 info:
