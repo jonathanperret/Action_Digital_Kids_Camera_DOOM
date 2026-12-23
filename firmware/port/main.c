@@ -35,7 +35,7 @@ void boot_trail(const char *text)
 
 int main(void)
 {
-    if (!apx_uart_init(115200, 6, -1)) apx_uart_console_enable(1);
+    if (!apx_uart_init(115200, APX_UART_NO_PIN, -1)) apx_uart_console_enable(1);
     boot_trail("DOOM: main");
     apx_usb_init();
 #if BOARD_SPI_OVERLAY
