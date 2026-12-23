@@ -7,11 +7,12 @@
 It includes the Silvergear support (`silvergear*.py`), the thermal-printer debug commands (`debug printer`) and the SCSI backend
 (`scsiio/`, now inside the package).
 
-Local changes (only the default file locations, so the tool works inside this repository instead of next to the SDK checkout):
+Local changes (default file locations, so the tool works inside this repository instead of next to the SDK checkout, and the flash chips written):
 
 | File | Change |
 |---|---|
 | `flasher.py`, `cli.py`, `rom_rescue.py` | the flasher payload defaults to `tools/flasher/build/flasher.bin` (`make -C tools/flasher`; override with `APXTOOL_FLASHER` or `--payload`) |
+| `flasher.py`, `sdk_flash.py`, `rom_rescue.py` | erase and program accept any chip of the right size, like the payload, not only `5e4015` (`rom-rescue restore`: 2 MiB) |
 | `debug_cli.py` | `debug start` defaults to `firmware/build/doom.manifest.json` |
 | `silvergear.py` | the forced-BootROM stage defaults to `tools/flasher/build/silvergear-stage.bin` (not built here; pass `--stage` or build it from the SDK's `boot/`) |
 

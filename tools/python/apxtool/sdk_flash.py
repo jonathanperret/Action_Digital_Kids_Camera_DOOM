@@ -8,8 +8,7 @@ import struct
 from .debug import Operation,MAX_PAYLOAD
 from .errors import ApxError,TransferError
 CAPACITY=2*1024*1024
-# Chips the SDK driver supports, by JEDEC ID: the Action camera's 2 MiB part and the Silvergear 4 MiB part.
-GEOMETRIES={0x5e4015:CAPACITY,0x944016:4*1024*1024}
+SIZES=(CAPACITY,4*1024*1024) # the boards' flash sizes; the chip's JEDEC ID is not checked
 class FlashClient:
     chunk=MAX_PAYLOAD # largest read per backend request
     def __init__(self,debug):self.debug=debug;self._capacity=None
@@ -17,7 +16,7 @@ class FlashClient:
         return self.debug.request(Operation.SPI,address=command,length=len(payload),payload=payload)
     def info(self):
         data=json.loads(self._request(0));value=data.get('capacity',CAPACITY) # older SDK builds are 2 MiB boards
-        self._capacity=value if value in GEOMETRIES.values() else CAPACITY # remembered: no extra request per read
+        self._capacity=value if value in SIZES else CAPACITY # remembered: no extra request per read
         return data
     @property
     def capacity(self):
@@ -66,7 +65,7 @@ class FlashClient:
         backup=Path(backup);journal=backup.with_suffix(backup.suffix+'.json')
         if backup.exists() or journal.exists():raise FileExistsError('backup/journal must be new')
         info=self.info()
-        if GEOMETRIES.get(info.get('jedec'))!=capacity or info.get('host_read_only',True) or info.get('write_protocol')!=1:
+        if info.get('capacity',CAPACITY)!=capacity or info.get('host_read_only',True) or info.get('write_protocol')!=1:
             raise TransferError('SDK does not support this board/flash write protocol')
         # A caller that already read the chip (the forced-BootROM rescue) can pass
         # those bytes instead of paying for a second full read.
