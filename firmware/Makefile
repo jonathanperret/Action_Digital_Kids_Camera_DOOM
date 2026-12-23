@@ -100,12 +100,16 @@ PORT_SRCS   := $(filter-out $(PORT)/input_%.c,$(PORT_ALL)) $(PORT)/input_$(BOARD
 DOOM_OBJS   := $(patsubst %,$(BUILD)/doom/%.o,$(notdir $(ENGINE_SRCS) $(PORT_SRCS)))
 VPATH       := $(GBA)/source:$(PORT)
 
+# The music scores and instruments, taken from the shareware IWAD.
+MUSIC_GEN := ../tools/music/gen_tables.py
+MUSIC_WAD := ../wad/shareware/doom1.wad
+
 LIBC    := $(PREFIX)/or1k-appotech-elf/lib/libc.a
 LIBGCC  := $(shell $(CC) -print-libgcc-file-name)
 
 BUILD_ID := $(shell { cat $(SDK)/src/*.c $(SDK)/src/*.S $(SDK)/src/*.inc $(SDK)/src/*.h $(SDK)/src/tusb/* $(SDK)/include/appotech/*.h \
     $(SDK)/boards/$(BOARD)/* $(SDK)/third_party/fatfs/ff.c $(SDK)/third_party/fatfs/ffconf.h \
-    $(PORT)/* $(BOARDDIR)/doom_board.h linker/doom.ld $(GBA)/source/*.c $(GBA)/include/*.h Makefile; \
+    $(filter-out $(PORT)/music_data.inc,$(wildcard $(PORT)/*)) $(MUSIC_GEN) $(MUSIC_WAD) $(BOARDDIR)/doom_board.h linker/doom.ld $(GBA)/source/*.c $(GBA)/include/*.h Makefile; \
     printf '%s\n' '$(BOARD)' '$(OPT_SDK)' '$(HEAP_SIZE)' '$(EXTRA_CFLAGS)' '$(USB_VID)' '$(USB_PID)' '$(CPU_MHZ)' '$(DOOM_STATS)' '$(APX_USB_MSC)' '$(EXTRA_CODE)' '$(LAYOUT)'; } | sha256sum | cut -c1-16)
 
 COMMON := -mappotech -fno-delayed-branch -fno-pic -ffunction-sections -fdata-sections -fno-common -Wall -Wextra
@@ -125,7 +129,7 @@ LTO_PLACED_OBJS := $(if $(filter 1,$(EXTRA_CODE)),$(addprefix $(BUILD)/sdk/,$(ad
 LD_SCRIPT := $(BUILD)/doom.ld
 
 EXTRA_CFLAGS ?=
-ENGINE_CFLAGS := $(EXTRA_CFLAGS) -g -O2 -std=gnu11 $(COMMON) -I$(GBA)/include -I$(PORT) -I$(BOARDDIR) $(SDKINC) \
+ENGINE_CFLAGS := $(EXTRA_CFLAGS) -g -O2 -std=gnu11 $(COMMON) -I$(GBA)/include -I$(PORT) -I$(BUILD)/music -I$(BOARDDIR) $(SDKINC) \
     -Wno-switch-outside-range -Wno-unused -Wno-sign-compare -Wno-incompatible-pointer-types -Wno-implicit-fallthrough \
     -Wno-missing-field-initializers -Wno-old-style-declaration -Wno-enum-conversion -Wno-uninitialized -Wno-maybe-uninitialized -Wno-switch -Wno-unused-parameter -Wno-array-bounds -Wno-stringop-overflow -DDOOM_STATS=$(DOOM_STATS) \
     -DAPX_BUILD_ID='"$(BUILD_ID)"'
@@ -139,9 +143,14 @@ $(BUILD)/buildid.stamp: FORCE | $(BUILD)
 $(BUILD)/sdk/debug.o $(BUILD)/sdk/trace.o $(BUILD)/doom/main.c.o: $(BUILD)/buildid.stamp
 all: $(BUILD)/doom.manifest.json $(if $(filter flat,$(LAYOUT)),$(BUILD)/DOOM.APX)
 
-# One file for the memory card, game data included (downloaded once into $(BUILD); WAD=file uses another one).
+$(BUILD)/music/music_data.inc: $(MUSIC_GEN) $(MUSIC_WAD)
+	mkdir -p $(@D) && python3 $(MUSIC_GEN) $(MUSIC_WAD) $(@D)
+$(BUILD)/doom/i_sound_jt5295.c.o: $(BUILD)/music/music_data.inc
+
+# One file for the memory card, game data included (WAD=file uses another one).
+WAD ?= ../wad/doom1_e1m1.wad
 $(BUILD)/DOOM.APX: $(BUILD)/doom.manifest.json ../tools/pack_apx.py $(WAD)
-	python3 ../tools/pack_apx.py $< --sdk "$(SDK)" --output $@ $(if $(WAD),--wad "$(WAD)")
+	python3 ../tools/pack_apx.py $< --sdk "$(SDK)" --output $@ --wad "$(WAD)"
 
 $(BUILD) $(BUILD)/sdk $(BUILD)/doom $(BUILD)/tusb:
 	mkdir -p $@

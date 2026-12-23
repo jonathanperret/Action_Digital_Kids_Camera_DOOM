@@ -183,6 +183,10 @@ def main():
     wanted_types = {byednum[e] for e in ednums if e in byednum}
     missing = sorted(e for e in ednums if e not in byednum)
     wanted_types |= {t for t in EXTRA_TYPES if t in types}
+    # projectiles of placed shooters that EXTRA_TYPES does not cover (added in e1maps copy; the original only had E1M1)
+    for shooter, shot in (('MT_BRUISER', 'MT_BRUISERSHOT'), ('MT_KNIGHT', 'MT_BRUISERSHOT')):
+        if shooter in wanted_types and shot in types:
+            wanted_types.add(shot)
 
     keep_sprites = set(ALL_WEAPON_SPRITES if a.all_weapons else WEAPON_SPRITES) | FIXED_SPRITES
     keep_sounds = set(FIXED_SOUNDS)

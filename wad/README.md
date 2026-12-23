@@ -27,6 +27,15 @@ around for a while) and by playing it. The first two found nothing in a two-minu
 The firmware wants the processed format: lump data 4-byte aligned, level geometry and graphics converted by GBADoom's
 `GbaWadUtil`. A raw `doom1.wad` will not work.
 
+## The original shareware WAD, and the other maps
+
+`shareware/doom1.wad` is the shareware DOOM IWAD, version 1.9, exactly as id Software released it (md5 `f0cefca49926d00903cf57551d901abe`,
+sha1 `5b2e249b9c5133ec987b3ea77596381dc0d6bc1d`). The two files above have no music, so `make` in `firmware/` takes the scores and the
+instrument table from this one (`tools/music/gen_tables.py`).
+
+`tools/e1maps/` holds scripts from a study of the rest of episode 1: `mkseed.py` makes a one-map seed WAD from the output of GBADoom's
+`GbaWadUtil`, `wad_trim.py` (in `tools/`) trims it, `breakdown.py` and `cmp.py` measure and compare the results.
+
 ## Putting it on the camera
 
 * **SD card:** copy `doom1_e1m1.wad` to the root of a FAT/exFAT card and name it `DOOM.WAD`.

@@ -8,7 +8,7 @@
 #define MUSIC_FM_H
 #include <stdint.h>
 
-void mus_init(const uint8_t *genmidi_instruments);            /* 175 records of 36 bytes, see music/gen_tables.py */
+void mus_init(const uint8_t *genmidi_instruments);            /* 175 records of 36 bytes, see tools/music/gen_tables.py */
 void mus_play(const uint8_t *score, unsigned length, int looping);   /* a complete MUS lump; it must stay valid while it plays */
 void mus_stop(void);
 void mus_pause(int paused);

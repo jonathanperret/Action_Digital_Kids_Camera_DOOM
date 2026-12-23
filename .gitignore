@@ -19,5 +19,8 @@ __pycache__/
 *.swp
 .DS_Store
 
-# generated from the shareware DOOM data by the parent project (doom/music/gen_tables.py): id Software game data
+# made by tools/music
+tools/music/host_render
+*.wav
+# where the music data was generated before 2026-12-24
 firmware/port/music_data.inc

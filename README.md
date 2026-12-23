@@ -46,6 +46,8 @@ reading and writing addresses and, importantly, executing code over USB. See [do
   routines and `FixedMul` is built from four `l.mul`
 * **Sound effects**, mixed in software and streamed to the DAC with the hardware's next-block queue, so blocks follow each
   other without a gap
+* **Music**: the title tune and E1M1's, played by a small FM synthesiser (`firmware/port/music_fm.c`) from the scores and instrument
+  table of the shareware WAD, which `make` extracts ([`tools/music/`](tools/music/))
 * Every button, with a control scheme made for each pad: the Vision's five keys share one ADC ladder, the Silvergear's seven all do
   (see [Controls](#controls))
 * **Silvergear: print the screen** on its built-in thermal printer with the PRINT key (see [Printing](#printing-silvergear))
@@ -58,7 +60,6 @@ reading and writing addresses and, importantly, executing code over USB. See [do
 
 ## What does not
 
-* **No music.** DOOM's MUS lumps need a synthesizer; they are left out on purpose. Effects only.
 * The screen wipe looks wrong (front and back buffer share memory).
 * Only one map: the WAD is trimmed to E1M1 plus what the menus need (1.48 MB), see [wad/README.md](wad/README.md).
 * The SD card is only *read*. Nothing in this project writes to it.
