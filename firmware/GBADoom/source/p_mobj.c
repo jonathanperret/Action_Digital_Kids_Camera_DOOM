@@ -118,13 +118,9 @@ void P_XYMovement (mobj_t* mo)
     do
     {
         fixed_t ptryx, ptryy;
-        // killough 8/9/98: fix bug in original Doom source:
-        // Large negative displacements were never considered.
-        // This explains the tendency for Mancubus fireballs
-        // to pass through walls.
-        // CPhipps - compatibility optioned
+        /* Changed for the JT5295 port: as Doom 1.9, whose demos need it: a large move to the west or the south is not cut in two. */
 
-        if (xmove > MAXMOVE/2 || ymove > MAXMOVE/2 || ((xmove < -MAXMOVE/2 || ymove < -MAXMOVE/2)))
+        if (xmove > MAXMOVE/2 || ymove > MAXMOVE/2)
         {
             ptryx = mo->x + xmove/2;
             ptryy = mo->y + ymove/2;
@@ -140,7 +136,7 @@ void P_XYMovement (mobj_t* mo)
 
         // killough 3/15/98: Allow objects to drop off
 
-        if (!P_TryMove (mo, ptryx, ptryy, true))
+        if (!P_TryMove (mo, ptryx, ptryy))
         {
             // blocked move
 
@@ -158,15 +154,13 @@ void P_XYMovement (mobj_t* mo)
 
                         if(ceilingBackSector && ceilingBackSector->ceilingpic == _g->skyflatnum)
                         {
-                            if (mo->z > ceilingBackSector->ceilingheight)
-                            {
-                                // Hack to prevent missiles exploding
-                                // against the sky.
-                                // Does not handle sky floors.
+                            // Hack to prevent missiles exploding
+                            // against the sky.
+                            // Does not handle sky floors.
+                            /* Changed for the JT5295 port: whatever its height, as Doom 1.9 (an explosion takes random numbers). */
 
-                                P_RemoveMobj (mo);
-                                return;
-                            }
+                            P_RemoveMobj (mo);
+                            return;
                         }
                     }
 
@@ -218,11 +212,6 @@ void P_XYMovement (mobj_t* mo)
 
         mo->momx = mo->momy = 0;
 
-        /* killough 10/98: kill any bobbing momentum too (except in voodoo dolls)
-       * cph - DEMOSYNC - needs compatibility check?
-       */
-        if (player && player->mo == mo)
-            player->momx = player->momy = 0;
     }
     else
     {
@@ -250,17 +239,6 @@ void P_XYMovement (mobj_t* mo)
         mo->momx = FixedMul(mo->momx, friction);
         mo->momy = FixedMul(mo->momy, friction);
 
-        /* killough 10/98: Always decrease player bobbing by ORIG_FRICTION.
-       * This prevents problems with bobbing on ice, where it was not being
-       * reduced fast enough, leading to all sorts of kludges being developed.
-       */
-
-
-        if (player && player->mo == mo)     /* Not voodoo dolls */
-        {
-            player->momx = FixedMul(player->momx, ORIG_FRICTION);
-            player->momy = FixedMul(player->momy, ORIG_FRICTION);
-        }
     }
 }
 
@@ -556,6 +534,9 @@ mobj_t* P_SpawnMobj(fixed_t x,fixed_t y,fixed_t z,mobjtype_t type)
     if (_g->gameskill != sk_nightmare)
         mobj->reactiontime = info->reactiontime;
 
+    /* Changed for the JT5295 port: the random number that Doom takes here, for the player that a monster looks for first. */
+    mobj->lastlook = P_Random() % 4;
+
     // do not set the state with P_SetMobjState,
     // because action routines can not be called yet
 
@@ -565,14 +546,12 @@ mobj_t* P_SpawnMobj(fixed_t x,fixed_t y,fixed_t z,mobjtype_t type)
     mobj->tics   = st->tics;
     mobj->sprite = st->sprite;
     mobj->frame  = st->frame;
-    mobj->touching_sectorlist = NULL; // NULL head of sector list // phares 3/13/98
 
     // set subsector and/or block links
 
     P_SetThingPosition (mobj);
 
-    mobj->dropoffz =           /* killough 11/98: for tracking dropoffs */
-            mobj->floorz   = mobj->subsector->sector->floorheight;
+    mobj->floorz   = mobj->subsector->sector->floorheight;
     mobj->ceilingz = mobj->subsector->sector->ceilingheight;
 
     mobj->z = z == ONFLOORZ ? mobj->floorz : z == ONCEILINGZ ?
@@ -580,7 +559,7 @@ mobj_t* P_SpawnMobj(fixed_t x,fixed_t y,fixed_t z,mobjtype_t type)
 
     mobj->thinker.function = P_ThinkerFunctionForType(type, mobj);
 
-    mobj->target = mobj->tracer = mobj->lastenemy = NULL;
+    mobj->target = mobj->tracer = NULL;
     P_AddThinker (&mobj->thinker);
     if (!((mobj->flags ^ MF_COUNTKILL) & (MF_FRIEND | MF_COUNTKILL)))
         _g->totallive++;
@@ -594,14 +573,6 @@ mobj_t* P_SpawnMobj(fixed_t x,fixed_t y,fixed_t z,mobjtype_t type)
 void P_RemoveMobj (mobj_t* mobj)
 {
   P_UnsetThingPosition (mobj);
-
-  // Delete all nodes on the current sector_list               phares 3/16/98
-
-  if (_g->sector_list)
-    {
-    P_DelSeclist(_g->sector_list);
-    _g->sector_list = NULL;
-    }
 
   // stop any playing sound
 
@@ -621,7 +592,6 @@ void P_RemoveMobj (mobj_t* mobj)
   {
     P_SetTarget(&mobj->target,    NULL);
     P_SetTarget(&mobj->tracer,    NULL);
-    P_SetTarget(&mobj->lastenemy, NULL);
   }
   // free block
 
@@ -707,8 +677,6 @@ void P_SpawnPlayer (int n, const mapthing_t* mthing)
   p->extralight    = 0;
   p->fixedcolormap = 0;
   p->viewheight    = VIEWHEIGHT;
-
-  p->momx = p->momy = 0;   // killough 10/98: initialize bobbing to 0.
 
   // setup gun psprite
 
@@ -937,7 +905,7 @@ void P_CheckMissileSpawn (mobj_t* th)
 
   // killough 3/15/98: no dropoff (really = don't care for missiles)
 
-  if (!P_TryMove (th, th->x, th->y, false))
+  if (!P_TryMove (th, th->x, th->y))
     P_ExplodeMissile (th);
   }
 
@@ -1000,23 +968,14 @@ void P_SpawnPlayerMissile(mobj_t* source,mobjtype_t type)
 
   angle_t an = source->angle;
 
-  // killough 7/19/98: autoaiming was not in original beta
-    {
-      // killough 8/2/98: prefer autoaiming at enemies
-      unsigned int mask = MF_FRIEND;
-
-      do
-  {
-    slope = P_AimLineAttack(source, an, 16*64*FRACUNIT, mask);
-    if (!_g->linetarget)
-      slope = P_AimLineAttack(source, an += 1<<26, 16*64*FRACUNIT, mask);
-    if (!_g->linetarget)
-      slope = P_AimLineAttack(source, an -= 2<<26, 16*64*FRACUNIT, mask);
-    if (!_g->linetarget)
-      an = source->angle, slope = 0;
-  }
-      while (mask && (mask=0, !_g->linetarget));  // killough 8/2/98
-    }
+  /* Changed for the JT5295 port: no first pass that leaves friends out, there are none. */
+  slope = P_AimLineAttack(source, an, 16*64*FRACUNIT);
+  if (!_g->linetarget)
+    slope = P_AimLineAttack(source, an += 1<<26, 16*64*FRACUNIT);
+  if (!_g->linetarget)
+    slope = P_AimLineAttack(source, an -= 2<<26, 16*64*FRACUNIT);
+  if (!_g->linetarget)
+    an = source->angle, slope = 0;
 
   x = source->x;
   y = source->y;

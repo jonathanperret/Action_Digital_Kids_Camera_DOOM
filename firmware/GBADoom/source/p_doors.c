@@ -151,7 +151,7 @@ void T_VerticalDoor (vldoor_t* door)
           case blazeClose:
           case genBlazeRaise:
           case genBlazeClose:
-            door->sector->ceilingdata = NULL;  //jff 2/22/98
+            door->sector->specialdata = NULL;  //jff 2/22/98
             P_RemoveThinker (&door->thinker);  // unlink and free
             // killough 4/15/98: remove double-closing sound of blazing doors
             break;
@@ -160,7 +160,7 @@ void T_VerticalDoor (vldoor_t* door)
           case dclose:
           case genRaise:
           case genClose:
-            door->sector->ceilingdata = NULL; //jff 2/22/98
+            door->sector->specialdata = NULL; //jff 2/22/98
             P_RemoveThinker (&door->thinker);  // unlink and free
             break;
 
@@ -250,7 +250,7 @@ void T_VerticalDoor (vldoor_t* door)
           case genOpen:
           case genCdO:
           case genBlazeCdO:
-            door->sector->ceilingdata = NULL; //jff 2/22/98
+            door->sector->specialdata = NULL; //jff 2/22/98
             P_RemoveThinker (&door->thinker); // unlink and free
             break;
 
@@ -361,7 +361,7 @@ int EV_DoDoor
     door = Z_Malloc (sizeof(*door), PU_LEVSPEC, 0);
     memset(door, 0, sizeof(*door));
     P_AddThinker (&door->thinker);
-    sec->ceilingdata = door; //jff 2/22/98
+    sec->specialdata = door; //jff 2/22/98
 
     door->thinker.function = T_VerticalDoor;
     door->sector = sec;
@@ -496,62 +496,37 @@ int EV_VerticalDoor
   sec = _g->sides[line->sidenum[1]].sector;
 
   /* if door already has a thinker, use it
-   * cph 2001/04/05 -
-   * Ok, this is a disaster area. We're assuming that sec->ceilingdata
-   *  is a vldoor_t! What if this door is controlled by both DR lines
-   *  and by switches? I don't know how to fix that.
-   * Secondly, original Doom didn't distinguish floor/lighting/ceiling
-   *  actions, so we need to do the same in demo compatibility mode.
-   */
-  door = sec->ceilingdata;
+   * Changed for the JT5295 port: as Doom 1.9, for its demos. The thinker may be a lift's: Doom takes its wait for the
+   * direction of a door. */
+  door = sec->specialdata;
 
-  /* If this is a repeatable line, and the door is already moving, then we can just reverse the current action. Note that in prboom 2.3.0 I erroneously removed the if-this-is-repeatable check, hence the prboom_4_compatibility clause below (foolishly assumed that already moving implies repeatable - but it could be moving due to another switch, e.g. lv19-509) */
-  if (door &&
-      (
-       (LN_SPECIAL(line) == 1) || (LN_SPECIAL(line) == 117) || (LN_SPECIAL(line) == 26) || (LN_SPECIAL(line) == 27) || (LN_SPECIAL(line) == 28)
-	  )
-     ) {
-    /* For old demos we have to emulate the old buggy behavior and
-     * mess up non-T_VerticalDoor actions.
-     */
-    if (door->thinker.function == T_VerticalDoor)
+  if (door)
+    switch(LN_SPECIAL(line))
     {
-      /* cph - we are writing outval to door->direction iff it is non-zero */
-      signed int outval = 0;
+      case 1:
+      case 26:
+      case 27:
+      case 28:
+      case 117:
+      {
+        int *direction = NULL;
 
-      /* An already moving repeatable door which is being re-pressed, or a
-       * monster is trying to open a closing door - so change direction
-       * DEMOSYNC: we only read door->direction now if it really is a door.
-       */
-      if (door->thinker.function == T_VerticalDoor && door->direction == -1) {
-        outval = 1; /* go back up */
-      } else if (player) {
-        outval = -1; /* go back down */
-      }
+        if (door->thinker.function == T_VerticalDoor)
+          direction = &door->direction;
+        else if (door->thinker.function == T_PlatRaise)
+          direction = &((plat_t*)door)->wait;
 
-      /* Write this to the thinker. In demo compatibility mode, we might be 
-       *  overwriting a field of a non-vldoor_t thinker - we need to add any 
-       *  other thinker types here if any demos depend on specific fields
-       *  being corrupted by this.
-       */
-      if (outval) {
-        if (door->thinker.function == T_VerticalDoor) {
-          door->direction = outval;
-        } else if (door->thinker.function == T_PlatRaise) {
-          plat_t* p = (plat_t*)door;
-          p->wait = outval;
-        } else {
-          lprintf(LO_DEBUG, "EV_VerticalDoor: unknown thinker.function in thinker corruption emulation");
-        }
-
+        if (!direction)
+          return 0;
+        if (*direction == -1)
+          *direction = 1;       // go back up
+        else if (player)
+          *direction = -1;      // start going down immediately
+        else
+          return 0;             // monsters never close doors
         return 1;
       }
     }
-    /* Either we're in prboom >=v2.3 and it's not a door, or it's a door but
-     * we're a monster and don't want to shut it; exit with no action.
-     */
-    return 0;
-  }
 
   // emit proper sound
   switch(LN_SPECIAL(line))
@@ -570,7 +545,7 @@ int EV_VerticalDoor
   door = Z_Malloc (sizeof(*door), PU_LEVSPEC, 0);
   memset(door, 0, sizeof(*door));
   P_AddThinker (&door->thinker);
-  sec->ceilingdata = door; //jff 2/22/98
+  sec->specialdata = door; //jff 2/22/98
   door->thinker.function = T_VerticalDoor;
   door->sector = sec;
   door->direction = 1;
@@ -578,8 +553,8 @@ int EV_VerticalDoor
   door->topwait = VDOORWAIT;
   door->line = line; // jff 1/31/98 remember line that triggered us
 
-  /* killough 10/98: use gradual lighting changes if nonzero tag given */
-  door->lighttag = line->tag;
+  /* Changed for the JT5295 port: no gradual lighting changes: Doom 1.9 has none. */
+  door->lighttag = 0;
 
   // set the type of door from the activating linedef type
   switch(LN_SPECIAL(line))
@@ -644,7 +619,7 @@ void P_SpawnDoorCloseIn30 (sector_t* sec)
   memset(door, 0, sizeof(*door));
   P_AddThinker (&door->thinker);
 
-  sec->ceilingdata = door; //jff 2/22/98
+  sec->specialdata = door; //jff 2/22/98
   sec->special = 0;
 
   door->thinker.function = T_VerticalDoor;
@@ -676,7 +651,7 @@ void P_SpawnDoorRaiseIn5Mins
   memset(door, 0, sizeof(*door));
   P_AddThinker (&door->thinker);
 
-  sec->ceilingdata = door; //jff 2/22/98
+  sec->specialdata = door; //jff 2/22/98
   sec->special = 0;
 
   door->thinker.function = T_VerticalDoor;

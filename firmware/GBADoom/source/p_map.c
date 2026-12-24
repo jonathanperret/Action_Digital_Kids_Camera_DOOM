@@ -152,7 +152,6 @@ boolean P_TeleportMove (mobj_t* thing,fixed_t x,fixed_t y, boolean boss)
 
   thing->floorz = _g->tmfloorz;
   thing->ceilingz = _g->tmceilingz;
-  thing->dropoffz = _g->tmdropoffz;        // killough 11/98
 
   thing->x = x;
   thing->y = y;
@@ -170,38 +169,6 @@ boolean P_TeleportMove (mobj_t* thing,fixed_t x,fixed_t y, boolean boss)
 //
 // MOVEMENT ITERATOR FUNCTIONS
 //
-
-
-//                                                                  // phares
-// PIT_CrossLine                                                    //   |
-// Checks to see if a PE->LS trajectory line crosses a blocking     //   V
-// line. Returns false if it does.
-//
-// tmbbox holds the bounding box of the trajectory. If that box
-// does not touch the bounding box of the line in question,
-// then the trajectory is not blocked. If the PE is on one side
-// of the line and the LS is on the other side, then the
-// trajectory is blocked.
-//
-// Currently this assumes an infinite line, which is not quite
-// correct. A more correct solution would be to check for an
-// intersection of the trajectory and the line, but that takes
-// longer and probably really isn't worth the effort.
-//
-
-static // killough 3/26/98: make static
-boolean PIT_CrossLine (const line_t* ld)
-  {
-  if (!(ld->flags & ML_TWOSIDED) ||
-      (ld->flags & (ML_BLOCKING|ML_BLOCKMONSTERS)))
-    if (!(_g->tmbbox[BOXLEFT]   > ld->bbox[BOXRIGHT]  ||
-          _g->tmbbox[BOXRIGHT]  < ld->bbox[BOXLEFT]   ||
-          _g->tmbbox[BOXTOP]    < ld->bbox[BOXBOTTOM] ||
-          _g->tmbbox[BOXBOTTOM] > ld->bbox[BOXTOP]))
-      if (P_PointOnLineSide(_g->pe_x,_g->pe_y,ld) != P_PointOnLineSide(_g->ls_x,_g->ls_y,ld))
-        return(false);  // line blocks trajectory                   //   ^
-  return(true); // line doesn't block trajectory                    //   |
-  }                                                                 // phares
 
 
 /* killough 8/1/98: used to test intersection between thing and line
@@ -248,11 +215,8 @@ boolean PIT_CheckLine (const line_t* ld)
 
   // killough 7/24/98: allow player to move out of 1s wall, to prevent sticking
   if (!LN_BACKSECTOR(ld)) // one sided line
-    {
-      _g->blockline = ld;
-      return _g->tmunstuck && !untouched(ld) &&
+    return _g->tmunstuck && !untouched(ld) &&
   FixedMul(_g->tmx-_g->tmthing->x,ld->dy) > FixedMul(_g->tmy-_g->tmthing->y,ld->dx);
-    }
 
   // killough 8/10/98: allow bouncing objects to pass through as missiles
   if (!(_g->tmthing->flags & (MF_MISSILE)))
@@ -260,9 +224,7 @@ boolean PIT_CheckLine (const line_t* ld)
       if (ld->flags & ML_BLOCKING)           // explicitly blocking everything
   return _g->tmunstuck && !untouched(ld);  // killough 8/1/98: allow escape
 
-      // killough 8/9/98: monster-blockers don't affect friends
-      if (!(_g->tmthing->flags & MF_FRIEND || P_MobjIsPlayer(_g->tmthing))
-    && ld->flags & ML_BLOCKMONSTERS)
+      if (!P_MobjIsPlayer(_g->tmthing) && ld->flags & ML_BLOCKMONSTERS)
   return false; // block monsters only
     }
 
@@ -277,14 +239,12 @@ boolean PIT_CheckLine (const line_t* ld)
     {
       _g->tmceilingz = _g->opentop;
       _g->ceilingline = ld;
-      _g->blockline = ld;
     }
 
   if (_g->openbottom > _g->tmfloorz)
     {
       _g->tmfloorz = _g->openbottom;
       _g->floorline = ld;          // killough 8/1/98: remember floor linedef
-      _g->blockline = ld;
     }
 
   if (_g->lowfloor < _g->tmdropoffz)
@@ -294,8 +254,8 @@ boolean PIT_CheckLine (const line_t* ld)
 
   if (LN_SPECIAL(ld))
   {
-      // 1/11/98 killough: remove limit on lines hit, by array doubling
-      if (_g->numspechit < 4)
+      /* Changed for the JT5295 port: the limit was 4 lines, Doom's is 8 with no check. */
+      if (_g->numspechit < MAXSPECIALCROSS)
       {
         _g->spechit[_g->numspechit++] = ld;
       }
@@ -415,63 +375,9 @@ static boolean PIT_CheckThing(mobj_t *thing) // killough 3/26/98: make static
       return !solid;
     }
 
-  // killough 3/16/98: Allow non-solid moving objects to move through solid
-  // ones, by allowing the moving thing (tmthing) to move if it's non-solid,
-  // despite another solid thing being in the way.
-  // killough 4/11/98: Treat no-clipping things as not blocking
-  // ...but not in demo_compatibility mode
-
-  return !(thing->flags & MF_SOLID)
-    || ((thing->flags & MF_NOCLIP || !(_g->tmthing->flags & MF_SOLID)));
-
-  // return !(thing->flags & MF_SOLID);   // old code -- killough
+  /* Changed for the JT5295 port: as Doom 1.9. Boom lets things that are not solid through solid ones. */
+  return !(thing->flags & MF_SOLID);
 }
-
-// This routine checks for Lost Souls trying to be spawned      // phares
-// across 1-sided lines, impassible lines, or "monsters can't   //   |
-// cross" lines. Draw an imaginary line between the PE          //   V
-// and the new Lost Soul spawn spot. If that line crosses
-// a 'blocking' line, then disallow the spawn. Only search
-// lines in the blocks of the blockmap where the bounding box
-// of the trajectory line resides. Then check bounding box
-// of the trajectory vs. the bounding box of each blocking
-// line to see if the trajectory and the blocking line cross.
-// Then check the PE and LS to see if they're on different
-// sides of the blocking line. If so, return true, otherwise
-// false.
-
-boolean Check_Sides(mobj_t* actor, int x, int y)
-  {
-  int bx,by,xl,xh,yl,yh;
-
-  _g->pe_x = actor->x;
-  _g->pe_y = actor->y;
-  _g->ls_x = x;
-  _g->ls_y = y;
-
-  // Here is the bounding box of the trajectory
-
-  _g->tmbbox[BOXLEFT]   = _g->pe_x < x ? _g->pe_x : x;
-  _g->tmbbox[BOXRIGHT]  = _g->pe_x > x ? _g->pe_x : x;
-  _g->tmbbox[BOXTOP]    = _g->pe_y > y ? _g->pe_y : y;
-  _g->tmbbox[BOXBOTTOM] = _g->pe_y < y ? _g->pe_y : y;
-
-  // Determine which blocks to look in for blocking lines
-
-  xl = (_g->tmbbox[BOXLEFT]   - _g->bmaporgx)>>MAPBLOCKSHIFT;
-  xh = (_g->tmbbox[BOXRIGHT]  - _g->bmaporgx)>>MAPBLOCKSHIFT;
-  yl = (_g->tmbbox[BOXBOTTOM] - _g->bmaporgy)>>MAPBLOCKSHIFT;
-  yh = (_g->tmbbox[BOXTOP]    - _g->bmaporgy)>>MAPBLOCKSHIFT;
-
-  // xl->xh, yl->yh determine the mapblock set to search
-
-  _g->validcount++; // prevents checking same line twice
-  for (bx = xl ; bx <= xh ; bx++)
-    for (by = yl ; by <= yh ; by++)
-      if (!P_BlockLinesIterator(bx,by,PIT_CrossLine))
-        return true;                                                //   ^
-  return(false);                                                    //   |
-  }                                                                 // phares
 
 //
 // MOVEMENT CLIPPING
@@ -523,11 +429,11 @@ boolean P_CheckPosition (mobj_t* thing,fixed_t x,fixed_t y)
   _g->tmbbox[BOXLEFT] = x - _g->tmthing->radius;
 
   newsubsec = R_PointInSubsector (x,y);
-  _g->floorline = _g->blockline = _g->ceilingline = NULL; // killough 8/1/98
+  _g->floorline = _g->ceilingline = NULL;
 
   // Whether object can get out of a sticky situation:
-  _g->tmunstuck = P_MobjIsPlayer(thing) &&          /* only players */
-    P_MobjIsPlayer(thing)->mo == thing; /* not under old demos */
+  /* Changed for the JT5295 port: not in demos, which need the rules of Doom 1.9. */
+  _g->tmunstuck = !_g->demoplayback && P_MobjIsPlayer(thing);
 
   // The base floor / ceiling is from the subsector
   // that contains the point.
@@ -580,53 +486,40 @@ boolean P_CheckPosition (mobj_t* thing,fixed_t x,fixed_t y)
 // Attempt to move to a new position,
 // crossing special lines unless MF_TELEPORT is set.
 //
-boolean P_TryMove(mobj_t* thing,fixed_t x,fixed_t y,
-                  boolean dropoff) // killough 3/15/98: allow dropoff as option
+/* Changed for the JT5295 port: as Doom 1.9, which its demos need. Boom let some moves go over
+ * a dropoff, and kept track of falls. It also lets out players stuck in a wall: that stays, but in demos (tmunstuck). */
+boolean P_TryMove(mobj_t* thing,fixed_t x,fixed_t y)
 {
     fixed_t oldx;
     fixed_t oldy;
 
-    _g->felldown = _g->floatok = false;               // killough 11/98
+    _g->floatok = false;
 
     if (!P_CheckPosition (thing, x, y))
         return false;   // solid wall or thing
 
     if ( !(thing->flags & MF_NOCLIP) )
     {
-        // killough 7/26/98: reformatted slightly
         // killough 8/1/98: Possibly allow escape if otherwise stuck
+        const boolean escape = _g->tmunstuck
+                && !(_g->ceilingline && untouched(_g->ceilingline))
+                && !(  _g->floorline && untouched(  _g->floorline));
 
-        if (_g->tmceilingz - _g->tmfloorz < thing->height ||     // doesn't fit
-                // mobj must lower to fit
-                (_g->floatok = true, !(thing->flags & MF_TELEPORT) &&
-                 _g->tmceilingz - thing->z < thing->height) ||
-                // too big a step up
-                (!(thing->flags & MF_TELEPORT) &&
-                 _g->tmfloorz - thing->z > 24*FRACUNIT))
-            return _g->tmunstuck
-                    && !(_g->ceilingline && untouched(_g->ceilingline))
-                    && !(  _g->floorline && untouched(  _g->floorline));
+        if (_g->tmceilingz - _g->tmfloorz < thing->height)
+            return escape;  // doesn't fit
 
-        /* killough 3/15/98: Allow certain objects to drop off
-       * killough 7/24/98, 8/1/98:
-       * Prevent monsters from getting stuck hanging off ledges
-       * killough 10/98: Allow dropoffs in controlled circumstances
-       * killough 11/98: Improve symmetry of clipping on stairs
-       */
+        _g->floatok = true;
 
-        if (!(thing->flags & (MF_DROPOFF|MF_FLOAT))) {
-            if (!dropoff || (dropoff==2 &&  // large jump down (e.g. dogs)
-                             (_g->tmfloorz-_g->tmdropoffz > 128*FRACUNIT ||
-                              !thing->target || thing->target->z >_g->tmdropoffz)))
-            {
-                if (_g->tmfloorz - _g->tmdropoffz > 24*FRACUNIT)
-                    return false;
-            }
-            else { /* dropoff allowed -- check for whether it fell more than 24 */
-                _g->felldown = !(thing->flags & MF_NOGRAVITY) &&
-                        thing->z - _g->tmfloorz > 24*FRACUNIT;
-            }
+        if (!(thing->flags & MF_TELEPORT))
+        {
+            if (_g->tmceilingz - thing->z < thing->height)
+                return escape;  // mobj must lower itself to fit
+            if (_g->tmfloorz - thing->z > 24*FRACUNIT)
+                return escape;  // too big a step up
         }
+
+        if (!(thing->flags & (MF_DROPOFF|MF_FLOAT)) && _g->tmfloorz - _g->tmdropoffz > 24*FRACUNIT)
+            return false;       // don't stand over a dropoff
     }
 
     // the move is ok,
@@ -638,7 +531,6 @@ boolean P_TryMove(mobj_t* thing,fixed_t x,fixed_t y,
     oldy = thing->y;
     thing->floorz = _g->tmfloorz;
     thing->ceilingz = _g->tmceilingz;
-    thing->dropoffz = _g->tmdropoffz;      // killough 11/98: keep track of dropoffs
     thing->x = x;
     thing->y = y;
 
@@ -684,7 +576,6 @@ boolean P_ThingHeightClip (mobj_t* thing)
 
   thing->floorz = _g->tmfloorz;
   thing->ceilingz = _g->tmceilingz;
-  thing->dropoffz = _g->tmdropoffz;    /* killough 11/98: remember dropoffs */
 
   if (onfloor)
     {
@@ -762,12 +653,7 @@ void P_HitSlideLine (const line_t* ld)
 
     moveangle = R_PointToAngle2 (0,0, _g->tmxmove, _g->tmymove);
 
-    // killough 3/2/98:
-    // The moveangle+=10 breaks v1.9 demo compatibility in
-    // some demos, so it needs demo_compatibility switch.
-
-    moveangle += 10; // prevents sudden path reversal due to        // phares
-    // rounding error                              //   |
+    /* Changed for the JT5295 port: Boom adds 10 to moveangle here, which breaks the 1.9 demos. */
     deltaangle = moveangle-lineangle;                                 //   V
     movelen = P_AproxDistance (_g->tmxmove, _g->tmymove);
     //   |
@@ -903,8 +789,8 @@ void P_SlideMove(mobj_t *mo)
      * cph 2000/09//23: buggy code was only in Boom v2.01
      */
 
-    if (!P_TryMove(mo, mo->x, mo->y + mo->momy, true))
-      P_TryMove(mo, mo->x + mo->momx, mo->y, true);
+    if (!P_TryMove(mo, mo->x, mo->y + mo->momy))
+      P_TryMove(mo, mo->x + mo->momx, mo->y);
 
 
     break;
@@ -919,7 +805,7 @@ void P_SlideMove(mobj_t *mo)
 
     // killough 3/15/98: Allow objects to drop off ledges
 
-    if (!P_TryMove(mo, mo->x+newx, mo->y+newy, true))
+    if (!P_TryMove(mo, mo->x+newx, mo->y+newy))
       goto stairstep;
   }
 
@@ -942,17 +828,8 @@ void P_SlideMove(mobj_t *mo)
       mo->momx = _g->tmxmove;
       mo->momy = _g->tmymove;
 
-      /* killough 10/98: affect the bobbing the same way (but not voodoo dolls)
-       * cph - DEMOSYNC? */
-  if (P_MobjIsPlayer(mo) && P_MobjIsPlayer(mo)->mo == mo)
-  {
-    if (D_abs(P_MobjIsPlayer(mo)->momx) > D_abs(_g->tmxmove))
-      P_MobjIsPlayer(mo)->momx = _g->tmxmove;
-    if (D_abs(P_MobjIsPlayer(mo)->momy) > D_abs(_g->tmymove))
-      P_MobjIsPlayer(mo)->momy = _g->tmymove;
-  }
     }  // killough 3/15/98: Allow objects to drop off ledges:
-  while (!P_TryMove(mo, mo->x+_g->tmxmove, mo->y+_g->tmymove, true));
+  while (!P_TryMove(mo, mo->x+_g->tmxmove, mo->y+_g->tmymove));
 }
 
 //
@@ -1021,12 +898,6 @@ boolean PTR_AimTraverse (intercept_t* in)
 
     if (!(th->flags&MF_SHOOTABLE))
         return true;    // corpse or something
-
-    /* killough 7/19/98, 8/2/98:
-   * friends don't aim at friends (except players), at least not first
-   */
-    if (th->flags & _g->shootthing->flags & _g->aim_flags_mask && !P_MobjIsPlayer(th))
-        return true;
 
     // check angles to see if the thing can be aimed at
 
@@ -1113,10 +984,8 @@ boolean PTR_ShootTraverse (intercept_t* in)
 
       if  (LN_BACKSECTOR(li) && LN_BACKSECTOR(li)->ceilingpic == _g->skyflatnum)
 
-        // fix bullet-eaters -- killough:
-        // WARNING: Almost all demos will lose sync without this
-        // demo_compatibility flag check!!! killough 1/18/98
-      if (LN_BACKSECTOR(li)->ceilingheight < z)
+        /* Changed for the JT5295 port: Boom goes on to the puff if the bullet is below the back ceiling
+         * ("bullet-eaters"); 1.9 does not, and each puff takes random numbers. */
         return false;
       }
 
@@ -1178,7 +1047,7 @@ boolean PTR_ShootTraverse (intercept_t* in)
 //
 // P_AimLineAttack
 //
-fixed_t P_AimLineAttack(mobj_t* t1,angle_t angle,fixed_t distance, uint_64_t mask)
+fixed_t P_AimLineAttack(mobj_t* t1,angle_t angle,fixed_t distance)
   {
   fixed_t x2;
   fixed_t y2;
@@ -1197,9 +1066,6 @@ fixed_t P_AimLineAttack(mobj_t* t1,angle_t angle,fixed_t distance, uint_64_t mas
 
   _g->attackrange = distance;
   _g->linetarget = NULL;
-
-  /* killough 8/2/98: prevent friends from aiming at friends */
-  _g->aim_flags_mask = mask;
 
   P_PathTraverse(t1->x,t1->y,x2,y2,PT_ADDLINES|PT_ADDTHINGS,PTR_AimTraverse);
 
@@ -1274,11 +1140,8 @@ boolean PTR_UseTraverse (intercept_t* in)
 
   P_UseSpecialLine (_g->usething, in->d.line, side);
 
-  //WAS can't use for than one special line in a row
-  //jff 3/21/98 NOW multiple use allowed with enabling line flag
-
-  return ((in->d.line->flags&ML_PASSUSE))?
-          true : false;
+  /* Changed for the JT5295 port: never more than one special line, as 1.9; Boom has a flag for more. */
+  return false;
 }
 
 // Returns false if a "oof" sound should be made because of a blocking
@@ -1505,290 +1368,24 @@ boolean PIT_ChangeSector (mobj_t* thing)
   }
 
 //
-// P_CheckSector
-// jff 3/19/98 added to just check monsters on the periphery
-// of a moving sector instead of all in bounding box of the
-// sector. Both more accurate and faster.
+// P_ChangeSector
 //
-
-boolean P_CheckSector(sector_t* sector,boolean crunch)
-  {
-  msecnode_t *n;
+/* Changed for the JT5295 port: this is the function of Doom 1.9, whose demos need it: it goes through all the things
+ * in the blocks that the sector covers, in the order of the blockmap. Boom's P_CheckSector goes through a list of the things that touch the sector;
+ * keeping those lists took a check of all the lines around for every move of every thing. */
+boolean P_ChangeSector(sector_t* sector,boolean crunch)
+{
+  int x,y;
 
   _g->nofit = false;
   _g->crushchange = crunch;
 
-  // killough 4/4/98: scan list front-to-back until empty or exhausted,
-  // restarting from beginning after each thing is processed. Avoids
-  // crashes, and is sure to examine all things in the sector, and only
-  // the things which are in the sector, until a steady-state is reached.
-  // Things can arbitrarily be inserted and removed and it won't mess up.
-  //
-  // killough 4/7/98: simplified to avoid using complicated counter
-
-  // Mark all things invalid
-
-  for (n=sector->touching_thinglist; n; n=n->m_snext)
-    n->visited = false;
-
-  do
-    for (n=sector->touching_thinglist; n; n=n->m_snext)  // go through list
-      if (!n->visited)               // unprocessed thing found
-        {
-        n->visited  = true;          // mark thing as processed
-        if (!(n->m_thing->flags & MF_NOBLOCKMAP)) //jff 4/7/98 don't do these
-          PIT_ChangeSector(n->m_thing);    // process it
-        break;                 // exit and start over
-        }
-  while (n);  // repeat from scratch until all things left are marked valid
+  // re-check heights for all things near the moving sector
+  for (x=sector->blockbox[BOXLEFT] ; x<= sector->blockbox[BOXRIGHT] ; x++)
+    for (y=sector->blockbox[BOXBOTTOM];y<= sector->blockbox[BOXTOP] ; y++)
+      P_BlockThingsIterator (x, y, PIT_ChangeSector);
 
   return _g->nofit;
-  }
-
-
-// CPhipps -
-// Use block memory allocator here
-
-#include "z_bmalloc.h"
-
-IMPLEMENT_BLOCK_MEMORY_ALLOC_ZONE(secnodezone, sizeof(msecnode_t), PU_LEVEL, 32, "SecNodes");
-
-inline static msecnode_t* P_GetSecnode(void)
-{
-  return (msecnode_t*)Z_BMalloc(&secnodezone);
-}
-
-// P_PutSecnode() returns a node to the freelist.
-
-inline static void P_PutSecnode(msecnode_t* node)
-{
-  Z_BFree(&secnodezone, node);
-}
-
-// phares 3/16/98
-//
-// P_AddSecnode() searches the current list to see if this sector is
-// already there. If not, it adds a sector node at the head of the list of
-// sectors this object appears in. This is called when creating a list of
-// nodes that will get linked in later. Returns a pointer to the new node.
-
-msecnode_t* P_AddSecnode(sector_t* s, mobj_t* thing, msecnode_t* nextnode)
-  {
-  msecnode_t* node;
-
-  node = nextnode;
-  while (node)
-    {
-    if (node->m_sector == s)   // Already have a node for this sector?
-      {
-      node->m_thing = thing; // Yes. Setting m_thing says 'keep it'.
-      return(nextnode);
-      }
-    node = node->m_tnext;
-    }
-
-  // Couldn't find an existing node for this sector. Add one at the head
-  // of the list.
-
-  node = P_GetSecnode();
-
-  // killough 4/4/98, 4/7/98: mark new nodes unvisited.
-  node->visited = 0;
-
-  node->m_sector = s;       // sector
-  node->m_thing  = thing;     // mobj
-  node->m_tprev  = NULL;    // prev node on Thing thread
-  node->m_tnext  = nextnode;  // next node on Thing thread
-  if (nextnode)
-    nextnode->m_tprev = node; // set back link on Thing
-
-  // Add new node at head of sector thread starting at s->touching_thinglist
-
-  node->m_sprev  = NULL;    // prev node on sector thread
-  node->m_snext  = s->touching_thinglist; // next node on sector thread
-  if (s->touching_thinglist)
-    node->m_snext->m_sprev = node;
-  s->touching_thinglist = node;
-  return(node);
-  }
-
-
-// P_DelSecnode() deletes a sector node from the list of
-// sectors this object appears in. Returns a pointer to the next node
-// on the linked list, or NULL.
-
-msecnode_t* P_DelSecnode(msecnode_t* node)
-  {
-  msecnode_t* tp;  // prev node on thing thread
-  msecnode_t* tn;  // next node on thing thread
-  msecnode_t* sp;  // prev node on sector thread
-  msecnode_t* sn;  // next node on sector thread
-
-  if (node)
-    {
-
-    // Unlink from the Thing thread. The Thing thread begins at
-    // sector_list and not from mobj_t->touching_sectorlist.
-
-    tp = node->m_tprev;
-    tn = node->m_tnext;
-    if (tp)
-      tp->m_tnext = tn;
-    if (tn)
-      tn->m_tprev = tp;
-
-    // Unlink from the sector thread. This thread begins at
-    // sector_t->touching_thinglist.
-
-    sp = node->m_sprev;
-    sn = node->m_snext;
-    if (sp)
-      sp->m_snext = sn;
-    else
-      node->m_sector->touching_thinglist = sn;
-    if (sn)
-      sn->m_sprev = sp;
-
-    // Return this node to the freelist
-
-    P_PutSecnode(node);
-    return(tn);
-    }
-  return(NULL);
-  }                             // phares 3/13/98
-
-// Delete an entire sector list
-
-void P_DelSeclist(msecnode_t* node)
-
-  {
-  while (node)
-    node = P_DelSecnode(node);
-  }
-
-
-// phares 3/14/98
-//
-// PIT_GetSectors
-// Locates all the sectors the object is in by looking at the lines that
-// cross through it. You have already decided that the object is allowed
-// at this location, so don't bother with checking impassable or
-// blocking lines.
-
-boolean PIT_GetSectors(const line_t* ld)
-  {
-  if (_g->tmbbox[BOXRIGHT]  <= ld->bbox[BOXLEFT]   ||
-      _g->tmbbox[BOXLEFT]   >= ld->bbox[BOXRIGHT]  ||
-      _g->tmbbox[BOXTOP]    <= ld->bbox[BOXBOTTOM] ||
-      _g->tmbbox[BOXBOTTOM] >= ld->bbox[BOXTOP])
-    return true;
-
-  if (P_BoxOnLineSide(_g->tmbbox, ld) != -1)
-    return true;
-
-  // This line crosses through the object.
-
-  // Collect the sector(s) from the line and add to the
-  // sector_list you're examining. If the Thing ends up being
-  // allowed to move to this position, then the sector_list
-  // will be attached to the Thing's mobj_t at touching_sectorlist.
-
-  _g->sector_list = P_AddSecnode(LN_FRONTSECTOR(ld),_g->tmthing,_g->sector_list);
-
-  /* Don't assume all lines are 2-sided, since some Things
-   * like MT_TFOG are allowed regardless of whether their radius takes
-   * them beyond an impassable linedef.
-   *
-   * killough 3/27/98, 4/4/98:
-   * Use sidedefs instead of 2s flag to determine two-sidedness.
-   * killough 8/1/98: avoid duplicate if same sector on both sides
-   * cph - DEMOSYNC? */
-
-  if (LN_BACKSECTOR(ld) && LN_BACKSECTOR(ld) != LN_FRONTSECTOR(ld))
-    _g->sector_list = P_AddSecnode(LN_BACKSECTOR(ld), _g->tmthing, _g->sector_list);
-
-  return true;
-  }
-
-
-// phares 3/14/98
-//
-// P_CreateSecNodeList alters/creates the sector_list that shows what sectors
-// the object resides in.
-
-void P_CreateSecNodeList(mobj_t* thing,fixed_t x,fixed_t y)
-{
-  int xl;
-  int xh;
-  int yl;
-  int yh;
-  int bx;
-  int by;
-  msecnode_t* node;
-  mobj_t* saved_tmthing = _g->tmthing; /* cph - see comment at func end */
-
-  // First, clear out the existing m_thing fields. As each node is
-  // added or verified as needed, m_thing will be set properly. When
-  // finished, delete all nodes where m_thing is still NULL. These
-  // represent the sectors the Thing has vacated.
-
-  node = _g->sector_list;
-  while (node)
-    {
-    node->m_thing = NULL;
-    node = node->m_tnext;
-    }
-
-  _g->tmthing = thing;
-
-  _g->tmx = x;
-  _g->tmy = y;
-
-  _g->tmbbox[BOXTOP]  = y + _g->tmthing->radius;
-  _g->tmbbox[BOXBOTTOM] = y - _g->tmthing->radius;
-  _g->tmbbox[BOXRIGHT]  = x + _g->tmthing->radius;
-  _g->tmbbox[BOXLEFT]   = x - _g->tmthing->radius;
-
-  _g->validcount++; // used to make sure we only process a line once
-
-  xl = (_g->tmbbox[BOXLEFT] - _g->bmaporgx)>>MAPBLOCKSHIFT;
-  xh = (_g->tmbbox[BOXRIGHT] - _g->bmaporgx)>>MAPBLOCKSHIFT;
-  yl = (_g->tmbbox[BOXBOTTOM] - _g->bmaporgy)>>MAPBLOCKSHIFT;
-  yh = (_g->tmbbox[BOXTOP] - _g->bmaporgy)>>MAPBLOCKSHIFT;
-
-  for (bx=xl ; bx<=xh ; bx++)
-    for (by=yl ; by<=yh ; by++)
-      P_BlockLinesIterator(bx,by,PIT_GetSectors);
-
-  // Add the sector of the (x,y) point to sector_list.
-
-  _g->sector_list = P_AddSecnode(thing->subsector->sector,thing,_g->sector_list);
-
-  // Now delete any nodes that won't be used. These are the ones where
-  // m_thing is still NULL.
-
-  node = _g->sector_list;
-  while (node)
-    {
-    if (node->m_thing == NULL)
-      {
-      if (node == _g->sector_list)
-        _g->sector_list = node->m_tnext;
-      node = P_DelSecnode(node);
-      }
-    else
-      node = node->m_tnext;
-    }
-
-  /* cph -
-   * This is the strife we get into for using global variables. tmthing
-   *  is being used by several different functions calling
-   *  P_BlockThingIterator, including functions that can be called *from*
-   *  P_BlockThingIterator. Using a global tmthing is not reentrant.
-   * OTOH for Boom/MBF demos we have to preserve the buggy behavior.
-   *  Fun. We restore its previous value unless we're in a Boom/MBF demo.
-   */
-  _g->tmthing = saved_tmthing;
 }
 
 /* cphipps 2004/08/30 - 

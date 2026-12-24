@@ -114,9 +114,6 @@ int EV_Teleport(const line_t *line, int side, mobj_t *thing)
 
           thing->momx = thing->momy = thing->momz = 0;
 
-    /* killough 10/98: kill all bobbing momentum too */
-    if (player)
-      player->momx = player->momy = 0;
 
 
 

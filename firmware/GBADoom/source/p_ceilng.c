@@ -282,7 +282,7 @@ int EV_DoCeiling
     ceiling = Z_Malloc (sizeof(*ceiling), PU_LEVSPEC, 0);
     memset(ceiling, 0, sizeof(*ceiling));
     P_AddThinker (&ceiling->thinker);
-    sec->ceilingdata = ceiling;               //jff 2/22/98
+    sec->specialdata = ceiling;               //jff 2/22/98
     ceiling->thinker.function = T_MoveCeiling;
     ceiling->sector = sec;
     ceiling->crush = false;
@@ -445,7 +445,7 @@ void P_AddActiveCeiling(ceiling_t* ceiling)
 void P_RemoveActiveCeiling(ceiling_t* ceiling)
 {
   ceilinglist_t *list = ceiling->list;
-  ceiling->sector->ceilingdata = NULL;  //jff 2/22/98
+  ceiling->sector->specialdata = NULL;  //jff 2/22/98
 
   P_RemoveThinker(&ceiling->thinker);
 

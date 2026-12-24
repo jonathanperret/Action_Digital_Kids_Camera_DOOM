@@ -37,6 +37,7 @@ int main(void)
     plat_input_init();
     plat_load_wad();
     plat_load_saves();
+    plat_load_demo();
     plat_display_clear();
     return doom_main(0, 0);
 }

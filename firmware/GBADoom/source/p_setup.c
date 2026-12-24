@@ -137,7 +137,6 @@ static void P_LoadSectors (int lump)
       ss->tag = SHORT(ms->tag);
 
       ss->thinglist = NULL;
-      ss->touching_thinglist = NULL;            // phares 3/14/98
     }
 }
 
@@ -439,6 +438,16 @@ static int P_GroupLines (void)
 
         sector->soundorg.x = bbox[BOXRIGHT]/2+bbox[BOXLEFT]/2;
         sector->soundorg.y = bbox[BOXTOP]/2+bbox[BOXBOTTOM]/2;
+
+        /* Changed for the JT5295 port: as in Doom, for P_ChangeSector. */
+        int block = (bbox[BOXTOP]-_g->bmaporgy+MAXRADIUS)>>MAPBLOCKSHIFT;
+        sector->blockbox[BOXTOP] = block >= _g->bmapheight ? _g->bmapheight-1 : block;
+        block = (bbox[BOXBOTTOM]-_g->bmaporgy-MAXRADIUS)>>MAPBLOCKSHIFT;
+        sector->blockbox[BOXBOTTOM] = block < 0 ? 0 : block;
+        block = (bbox[BOXRIGHT]-_g->bmaporgx+MAXRADIUS)>>MAPBLOCKSHIFT;
+        sector->blockbox[BOXRIGHT] = block >= _g->bmapwidth ? _g->bmapwidth-1 : block;
+        block = (bbox[BOXLEFT]-_g->bmaporgx-MAXRADIUS)>>MAPBLOCKSHIFT;
+        sector->blockbox[BOXLEFT] = block < 0 ? 0 : block;
     }
 
     return total; // this value is needed by the reject overrun emulation code

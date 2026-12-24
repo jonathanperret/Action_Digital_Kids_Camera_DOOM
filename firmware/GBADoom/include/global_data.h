@@ -160,6 +160,7 @@ const byte *demobuffer;   /* cph - only used for playback */
 int demolength; // check for overrun (missing DEMOMARKER)
 
 const byte *demo_p;
+boolean demopaused;     /* Changed for the JT5295 port: the player of the demo paused the game */
 
 gameaction_t    gameaction;
 gamestate_t     gamestate;
@@ -301,7 +302,6 @@ ceilinglist_t *activeceilings;
 //p_enemy.c
 //******************************************************************************
 
-fixed_t dropoff_deltax, dropoff_deltay, floorz;
 
 mobj_t* corpsehit;
 fixed_t viletryx;
@@ -318,17 +318,9 @@ brain_t brain;   // killough 3/26/98: global state of boss brain
 //p_map.c
 //******************************************************************************
 
-/* killough 8/2/98: for more intelligent autoaiming */
-uint_64_t aim_flags_mask;
-
 mobj_t    *tmthing;
 fixed_t   tmx;
 fixed_t   tmy;
-
-int pe_x; // Pain Elemental position for Lost Soul checks // phares
-int pe_y; // Pain Elemental position for Lost Soul checks // phares
-int ls_x; // Lost Soul position for Lost Soul checks      // phares
-int ls_y; // Lost Soul position for Lost Soul checks      // phares
 
 // The tm* items are used to hold information globally, usually for
 // line or object intersection checking
@@ -342,20 +334,15 @@ fixed_t   tmdropoffz; // dropoff on other side of line you're crossing
 // so missiles don't explode against sky hack walls
 
 const line_t    *ceilingline;
-const line_t        *blockline;    /* killough 8/11/98: blocking linedef */
 const line_t        *floorline;    /* killough 8/1/98: Highest touched floor */
 int         tmunstuck;     /* killough 8/1/98: whether to allow unsticking */
 
 // keep track of special lines as they are hit,
 // but don't process them until the move is proven valid
 
-// 1/11/98 killough: removed limit on special lines crossed
-const line_t *spechit[4];                // new code -- killough
+const line_t *spechit[MAXSPECIALCROSS];
 
 int numspechit;
-
-// Temporary holder for thing_sectorlist threads
-msecnode_t* sector_list;                             // phares 3/16/98
 
 /* killough 8/2/98: make variables static */
 fixed_t   bestslidefrac;
@@ -389,9 +376,6 @@ mobj_t*   usething;
 // If "floatok" true, move would be ok
 // if within "tmfloorz - tmceilingz".
 boolean   floatok;
-
-/* killough 11/98: if "felldown" true, object was pushed down ledge */
-boolean   felldown;
 
 boolean crushchange, nofit;
 
@@ -579,7 +563,7 @@ int fuzzpos;
 //r_draw.c
 //******************************************************************************
 
-unsigned short validcount;         // increment every time a check is made
+unsigned int validcount;         // increment every time a check is made
 
 //******************************************************************************
 //r_patch.c

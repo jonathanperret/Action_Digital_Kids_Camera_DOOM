@@ -543,8 +543,8 @@ void M_SaveSelect(int choice)
 //
 void M_SaveGame (int choice)
 {
-  // killough 10/6/98: allow savegames during single-player demo playback
-  if (!_g->usergame && (!_g->demoplayback))
+  /* Changed for the JT5295 port: not during a demo, whose player is another one. */
+  if (!_g->usergame || _g->demoplayback)
     {
     M_StartMessage(SAVEDEAD,NULL,false); // Ty 03/27/98 - externalized
     return;

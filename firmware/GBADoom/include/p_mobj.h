@@ -268,9 +268,6 @@ typedef struct mobj_s
     fixed_t             floorz;
     fixed_t             ceilingz;
 
-    // killough 11/98: the lowest floor over all contacted Sectors.
-    fixed_t             dropoffz;
-
     // For movement checking.
     fixed_t             radius;
     fixed_t             height;
@@ -301,8 +298,9 @@ typedef struct mobj_s
     unsigned short               threshold:8;
 
 
-    // killough 9/9/98: How long a monster pursues a target.
-    unsigned short      pursuecount;
+    /* Changed for the JT5295 port: the player looked for first, as in Doom (P_LookForPlayers). In place of Boom's pursuecount;
+     * Boom's lastenemy, dropoffz and list of sectors are gone too. */
+    unsigned short      lastlook;
 
     short               movecount;      // when 0, select a new dir
 
@@ -312,13 +310,6 @@ typedef struct mobj_s
 
     // Thing being chased/attacked for tracers.
     struct mobj_s*      tracer;
-
-    // new field: last known enemy -- killough 2/15/98
-    struct mobj_s*      lastenemy;
-
-                                       // phares 3/17/98
-    // a linked list of sectors where this object appears
-    struct msecnode_s* touching_sectorlist;                 // phares 3/14/98
 
     // SEE WARNING ABOVE ABOUT POINTER FIELDS!!!
 } mobj_t;

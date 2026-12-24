@@ -68,23 +68,6 @@ void P_Thrust(player_t* player,angle_t angle,fixed_t move)
   }
 
 
-/*
- * P_Bob
- * Same as P_Thrust, but only affects bobbing.
- *
- * killough 10/98: We apply thrust separately between the real physical player
- * and the part which affects bobbing. This way, bobbing only comes from player
- * motion, nothing external, avoiding many problems, e.g. bobbing should not
- * occur on conveyors, unless the player walks on one, and bobbing should be
- * reduced at a regular rate, even on ice (where the player coasts).
- */
-
-static void P_Bob(player_t *player, angle_t angle, fixed_t move)
-{
-  player->momx += FixedMul(move,finecosine[angle >>= ANGLETOFINESHIFT]);
-  player->momy += FixedMul(move,finesine[angle]);
-}
-
 //
 // P_CalcHeight
 // Calculate the walking / running height adjustment
@@ -103,14 +86,10 @@ void P_CalcHeight (player_t* player)
   //  like a ramp with low health.
 
 
-  /* killough 10/98: Make bobbing depend only on player-applied motion.
-   *
-   * Note: don't reduce bobbing here if on ice: if you reduce bobbing here,
-   * it causes bobbing jerkiness when the player moves from ice to non-ice,
-   * and vice-versa.
-   */
-  player->bob = (FixedMul(player->momx,player->momx) +
-        FixedMul(player->momy,player->momy))>>2;
+  /* Changed for the JT5295 port: from the true speed of the player, as Doom 1.9. Boom keeps a second speed, of the player's own steps only. It matters
+   * to the game: the bobbing gives the height of the weapon, and so how long it takes to be lowered. */
+  player->bob = (FixedMul(player->mo->momx,player->mo->momx) +
+        FixedMul(player->mo->momy,player->mo->momy))>>2;
 
   if (player->bob > MAXBOB)
     player->bob = MAXBOB;
@@ -182,13 +161,6 @@ static void P_MovePlayer (player_t* player)
   mo->angle += cmd->angleturn << 16;
   _g->onground = mo->z <= mo->floorz;
 
-  // killough 10/98:
-  //
-  // We must apply thrust to the player and bobbing separately, to avoid
-  // anomalies. The thrust applied to bobbing is always the same strength on
-  // ice, because the player still "works just as hard" to move, while the
-  // thrust applied to the movement varies with 'movefactor'.
-
   //e6y
   if ((cmd->forwardmove | cmd->sidemove)) // killough 10/98
     {
@@ -198,13 +170,11 @@ static void P_MovePlayer (player_t* player)
 
         if (cmd->forwardmove)
         {
-          P_Bob(player,mo->angle,cmd->forwardmove*movefactor);
           P_Thrust(player,mo->angle,cmd->forwardmove*movefactor);
         }
 
         if (cmd->sidemove)
         {
-          P_Bob(player,mo->angle-ANG90,cmd->sidemove*movefactor);
           P_Thrust(player,mo->angle-ANG90,cmd->sidemove*movefactor);
         }
       }
@@ -324,6 +294,10 @@ void P_PlayerThink (player_t* player)
 
   // Check for weapon change.
 
+  /* Changed for the JT5295 port: the pauses in demos are not weapons nor doors. */
+  if (cmd->buttons & BT_SPECIAL)
+    cmd->buttons = 0;
+
   if (cmd->buttons & BT_CHANGE)
     {
     // The actual changing of the weapon is done
@@ -332,7 +306,10 @@ void P_PlayerThink (player_t* player)
 
     newweapon = (cmd->buttons & BT_WEAPONMASK)>>BT_WEAPONSHIFT;
 
-    // killough 2/8/98, 3/22/98 -- end of weapon selection changes
+    /* Changed for the JT5295 port: in a demo, the fist's key takes the chainsaw as in Doom. The port's own weapon keys name the weapon itself. */
+    if (_g->demoplayback && newweapon == wp_fist && player->weaponowned[wp_chainsaw]
+        && !(player->readyweapon == wp_chainsaw && player->powers[pw_strength]))
+      newweapon = wp_chainsaw;
 
     if (player->weaponowned[newweapon] && newweapon != player->readyweapon)
 

@@ -234,7 +234,9 @@ int twoSided
   //jff 1/26/98 return what is actually needed, whether the line
   //has two sidedefs, rather than whether the 2S flag is set
 
-  return (_g->sectors[sector].lines[line])->sidenum[1] != NO_INDEX;
+  /* Changed for the JT5295 port: the flag counts, as in Doom 1.9 */
+  const line_t* l = _g->sectors[sector].lines[line];
+  return (l->flags & ML_TWOSIDED) && l->sidenum[1] != NO_INDEX;
 }
 
 
@@ -250,14 +252,13 @@ sector_t* getNextSector
   sector_t*     sec )
 {
 
+  /* Changed for the JT5295 port: as Doom 1.9: the two-sided flag counts, and a line inside the sector gives the
+   * sector itself. */
+  if (!(line->flags & ML_TWOSIDED))
+    return NULL;
 
   if (LN_FRONTSECTOR(line) == sec)
-  {
-    if (LN_BACKSECTOR(line)!=sec)
-      return LN_BACKSECTOR(line); //jff 5/3/98 don't retn sec unless compatibility
-    else                       // fixes an intra-sector line breaking functions
-      return NULL;             // like floor->highest floor
-  }
+    return LN_BACKSECTOR(line);
   return LN_FRONTSECTOR(line);
 }
 
@@ -305,10 +306,6 @@ fixed_t P_FindHighestFloorSurrounding(sector_t *sec)
   const line_t* check;
   sector_t* other;
   fixed_t floor = -500*FRACUNIT;
-
-  //jff 1/26/98 Fix initial value for floor to not act differently
-  //in sections of wad that are below -500 units
-  floor = -32000*FRACUNIT;   // in height calculations
 
   for (i=0 ;i < sec->linecount ; i++)
   {
@@ -469,9 +466,6 @@ fixed_t P_FindLowestCeilingSurrounding(sector_t* sec)
   sector_t*           other;
   fixed_t             height = INT_MAX;
 
-  /* jff 3/12/98 avoid ovf in height calculations */
-    height = 32000*FRACUNIT;
-
   for (i=0 ;i < sec->linecount ; i++)
   {
     check = sec->lines[i];
@@ -502,11 +496,6 @@ fixed_t P_FindHighestCeilingSurrounding(sector_t* sec)
   const line_t* check;
   sector_t*       other;
   fixed_t height = 0;
-
-  /* jff 1/26/98 Fix initial value for floor to not act differently
-   * in sections of wad that are below 0 units
-   * jff 3/12/98 avoid ovf in height calculations */
-    height = -32000*FRACUNIT;
 
   for (i=0 ;i < sec->linecount ; i++)
   {
@@ -916,16 +905,8 @@ boolean P_CanUnlockGenDoor
 //
 boolean PUREFUNC P_SectorActive(special_e t, const sector_t *sec)
 {
-    switch (t)             // return whether thinker of same type is active
-    {
-      case floor_special:
-        return sec->floordata != NULL;
-      case ceiling_special:
-        return sec->ceilingdata != NULL;
-      case lighting_special:
-        return false;
-    }
-  return true; // don't know which special, must be active, shouldn't be here
+    /* Changed for the JT5295 port: as Doom 1.9, whatever the type (specialdata in r_defs.h). */
+    return sec->specialdata != NULL;
 }
 
 
@@ -945,69 +926,8 @@ int P_CheckTag(const line_t *line)
 {
   /* tag not zero, allowed, or
    * killough 11/98: compatibility option */
-  if (line->tag)
-    return 1;
-
-  switch(LN_SPECIAL(line))
-  {
-    case 1:                 // Manual door specials
-    case 26:
-    case 27:
-    case 28:
-    case 31:
-    case 32:
-    case 33:
-    case 34:
-    case 117:
-    case 118:
-
-    case 139:               // Lighting specials
-    case 170:
-    case 79:
-    case 35:
-    case 138:
-    case 171:
-    case 81:
-    case 13:
-    case 192:
-    case 169:
-    case 80:
-    case 12:
-    case 194:
-    case 173:
-    case 157:
-    case 104:
-    case 193:
-    case 172:
-    case 156:
-    case 17:
-
-    case 195:               // Thing teleporters
-    case 174:
-    case 97:
-    case 39:
-    case 126:
-    case 125:
-    case 210:
-    case 209:
-    case 208:
-    case 207:
-
-    case 11:                // Exits
-    case 52:
-    case 197:
-    case 51:
-    case 124:
-    case 198:
-
-    case 48:                // Scrolling walls
-    case 85:
-      return 1;   // zero tag allowed
-
-    default:
-      break;
-  }
-  return 0;       // zero tag not allowed
+  /* Changed for the JT5295 port: Doom 1.9 has no such check (nor has the rest of this function an equal there). */
+  return 1;
 }
 
 
@@ -1214,137 +1134,139 @@ void P_CrossSpecialLine(const line_t *line, int side, mobj_t *thing)
   {
       // Regular walk once triggers
 
+    /* Changed for the JT5295 port: as Doom 1.9, for its demos: a line that acts once is used up even if it had nothing
+   * to do. */
     case 2:
       // Open Door
-      if (EV_DoDoor(line,dopen))
-        LN_SPECIAL(line) = 0;
+      EV_DoDoor(line,dopen);
+      LN_SPECIAL(line) = 0;
       break;
 
     case 3:
       // Close Door
-      if (EV_DoDoor(line,dclose))
-        LN_SPECIAL(line) = 0;
+      EV_DoDoor(line,dclose);
+      LN_SPECIAL(line) = 0;
       break;
 
     case 4:
       // Raise Door
-      if (EV_DoDoor(line,normal))
-        LN_SPECIAL(line) = 0;
+      EV_DoDoor(line,normal);
+      LN_SPECIAL(line) = 0;
       break;
 
     case 5:
       // Raise Floor
-      if (EV_DoFloor(line,raiseFloor))
-        LN_SPECIAL(line) = 0;
+      EV_DoFloor(line,raiseFloor);
+      LN_SPECIAL(line) = 0;
       break;
 
     case 6:
       // Fast Ceiling Crush & Raise
-      if (EV_DoCeiling(line,fastCrushAndRaise))
-        LN_SPECIAL(line) = 0;
+      EV_DoCeiling(line,fastCrushAndRaise);
+      LN_SPECIAL(line) = 0;
       break;
 
     case 8:
       // Build Stairs
-      if (EV_BuildStairs(line,build8))
-        LN_SPECIAL(line) = 0;
+      EV_BuildStairs(line,build8);
+      LN_SPECIAL(line) = 0;
       break;
 
     case 10:
       // PlatDownWaitUp
-      if (EV_DoPlat(line,downWaitUpStay,0))
-        LN_SPECIAL(line) = 0;
+      EV_DoPlat(line,downWaitUpStay,0);
+      LN_SPECIAL(line) = 0;
       break;
 
     case 12:
       // Light Turn On - brightest near
-      if (EV_LightTurnOn(line,0))
-        LN_SPECIAL(line) = 0;
+      EV_LightTurnOn(line,0);
+      LN_SPECIAL(line) = 0;
       break;
 
     case 13:
       // Light Turn On 255
-      if (EV_LightTurnOn(line,255))
-        LN_SPECIAL(line) = 0;
+      EV_LightTurnOn(line,255);
+      LN_SPECIAL(line) = 0;
       break;
 
     case 16:
       // Close Door 30
-      if (EV_DoDoor(line,close30ThenOpen))
-        LN_SPECIAL(line) = 0;
+      EV_DoDoor(line,close30ThenOpen);
+      LN_SPECIAL(line) = 0;
       break;
 
     case 17:
       // Start Light Strobing
-      if (EV_StartLightStrobing(line))
-        LN_SPECIAL(line) = 0;
+      EV_StartLightStrobing(line);
+      LN_SPECIAL(line) = 0;
       break;
 
     case 19:
       // Lower Floor
-      if (EV_DoFloor(line,lowerFloor))
-        LN_SPECIAL(line) = 0;
+      EV_DoFloor(line,lowerFloor);
+      LN_SPECIAL(line) = 0;
       break;
 
     case 22:
       // Raise floor to nearest height and change texture
-      if (EV_DoPlat(line,raiseToNearestAndChange,0))
-        LN_SPECIAL(line) = 0;
+      EV_DoPlat(line,raiseToNearestAndChange,0);
+      LN_SPECIAL(line) = 0;
       break;
 
     case 25:
       // Ceiling Crush and Raise
-      if (EV_DoCeiling(line,crushAndRaise))
-        LN_SPECIAL(line) = 0;
+      EV_DoCeiling(line,crushAndRaise);
+      LN_SPECIAL(line) = 0;
       break;
 
     case 30:
       // Raise floor to shortest texture height
       //  on either side of lines.
-      if (EV_DoFloor(line,raiseToTexture))
-        LN_SPECIAL(line) = 0;
+      EV_DoFloor(line,raiseToTexture);
+      LN_SPECIAL(line) = 0;
       break;
 
     case 35:
       // Lights Very Dark
-      if (EV_LightTurnOn(line,35))
-        LN_SPECIAL(line) = 0;
+      EV_LightTurnOn(line,35);
+      LN_SPECIAL(line) = 0;
       break;
 
     case 36:
       // Lower Floor (TURBO)
-      if (EV_DoFloor(line,turboLower))
-        LN_SPECIAL(line) = 0;
+      EV_DoFloor(line,turboLower);
+      LN_SPECIAL(line) = 0;
       break;
 
     case 37:
       // LowerAndChange
-      if (EV_DoFloor(line,lowerAndChange))
-        LN_SPECIAL(line) = 0;
+      EV_DoFloor(line,lowerAndChange);
+      LN_SPECIAL(line) = 0;
       break;
 
     case 38:
       // Lower Floor To Lowest
-      if (EV_DoFloor(line, lowerFloorToLowest))
-        LN_SPECIAL(line) = 0;
+      EV_DoFloor(line, lowerFloorToLowest);
+      LN_SPECIAL(line) = 0;
       break;
 
     case 39:
       // TELEPORT! //jff 02/09/98 fix using up with wrong side crossing
-      if (EV_Teleport(line, side, thing))
-        LN_SPECIAL(line) = 0;
+      EV_Teleport(line, side, thing);
+      LN_SPECIAL(line) = 0;
       break;
 
     case 40:
       // RaiseCeilingLowerFloor
-        if (EV_DoCeiling(line, raiseToHighest))
-          LN_SPECIAL(line) = 0;
+        EV_DoCeiling(line, raiseToHighest);
+      LN_SPECIAL(line) = 0;
       break;
 
     case 44:
       // Ceiling Crush
-      if (EV_DoCeiling(line, lowerAndCrush))
-        LN_SPECIAL(line) = 0;
+      EV_DoCeiling(line, lowerAndCrush);
+      LN_SPECIAL(line) = 0;
       break;
 
     case 52:
@@ -1356,80 +1278,80 @@ void P_CrossSpecialLine(const line_t *line, int side, mobj_t *thing)
 
     case 53:
       // Perpetual Platform Raise
-      if (EV_DoPlat(line,perpetualRaise,0))
-        LN_SPECIAL(line) = 0;
+      EV_DoPlat(line,perpetualRaise,0);
+      LN_SPECIAL(line) = 0;
       break;
 
     case 54:
       // Platform Stop
-      if (EV_StopPlat(line))
-        LN_SPECIAL(line) = 0;
+      EV_StopPlat(line);
+      LN_SPECIAL(line) = 0;
       break;
 
     case 56:
       // Raise Floor Crush
-      if (EV_DoFloor(line,raiseFloorCrush))
-        LN_SPECIAL(line) = 0;
+      EV_DoFloor(line,raiseFloorCrush);
+      LN_SPECIAL(line) = 0;
       break;
 
     case 57:
       // Ceiling Crush Stop
-      if (EV_CeilingCrushStop(line))
-        LN_SPECIAL(line) = 0;
+      EV_CeilingCrushStop(line);
+      LN_SPECIAL(line) = 0;
       break;
 
     case 58:
       // Raise Floor 24
-      if (EV_DoFloor(line,raiseFloor24))
-        LN_SPECIAL(line) = 0;
+      EV_DoFloor(line,raiseFloor24);
+      LN_SPECIAL(line) = 0;
       break;
 
     case 59:
       // Raise Floor 24 And Change
-      if (EV_DoFloor(line,raiseFloor24AndChange))
-        LN_SPECIAL(line) = 0;
+      EV_DoFloor(line,raiseFloor24AndChange);
+      LN_SPECIAL(line) = 0;
       break;
 
     case 100:
       // Build Stairs Turbo 16
-      if (EV_BuildStairs(line,turbo16))
-        LN_SPECIAL(line) = 0;
+      EV_BuildStairs(line,turbo16);
+      LN_SPECIAL(line) = 0;
       break;
 
     case 104:
       // Turn lights off in sector(tag)
-      if (EV_TurnTagLightsOff(line))
-        LN_SPECIAL(line) = 0;
+      EV_TurnTagLightsOff(line);
+      LN_SPECIAL(line) = 0;
       break;
 
     case 108:
       // Blazing Door Raise (faster than TURBO!)
-      if (EV_DoDoor(line,blazeRaise))
-        LN_SPECIAL(line) = 0;
+      EV_DoDoor(line,blazeRaise);
+      LN_SPECIAL(line) = 0;
       break;
 
     case 109:
       // Blazing Door Open (faster than TURBO!)
-      if (EV_DoDoor (line,blazeOpen))
-        LN_SPECIAL(line) = 0;
+      EV_DoDoor (line,blazeOpen);
+      LN_SPECIAL(line) = 0;
       break;
 
     case 110:
       // Blazing Door Close (faster than TURBO!)
-      if (EV_DoDoor (line,blazeClose))
-        LN_SPECIAL(line) = 0;
+      EV_DoDoor (line,blazeClose);
+      LN_SPECIAL(line) = 0;
       break;
 
     case 119:
       // Raise floor to nearest surr. floor
-      if (EV_DoFloor(line,raiseFloorToNearest))
-        LN_SPECIAL(line) = 0;
+      EV_DoFloor(line,raiseFloorToNearest);
+      LN_SPECIAL(line) = 0;
       break;
 
     case 121:
       // Blazing PlatDownWaitUpStay
-      if (EV_DoPlat(line,blazeDWUS,0))
-        LN_SPECIAL(line) = 0;
+      EV_DoPlat(line,blazeDWUS,0);
+      LN_SPECIAL(line) = 0;
       break;
 
     case 124:
@@ -1444,19 +1366,19 @@ void P_CrossSpecialLine(const line_t *line, int side, mobj_t *thing)
       // TELEPORT MonsterONLY
       if (!P_MobjIsPlayer(thing) &&
           (EV_Teleport(line, side, thing)))
-        LN_SPECIAL(line) = 0;
+      LN_SPECIAL(line) = 0;
       break;
 
     case 130:
       // Raise Floor Turbo
-      if (EV_DoFloor(line,raiseFloorTurbo))
-        LN_SPECIAL(line) = 0;
+      EV_DoFloor(line,raiseFloorTurbo);
+      LN_SPECIAL(line) = 0;
       break;
 
     case 141:
       // Silent Ceiling Crush & Raise
-      if (EV_DoCeiling(line,silentCrushAndRaise))
-        LN_SPECIAL(line) = 0;
+      EV_DoCeiling(line,silentCrushAndRaise);
+      LN_SPECIAL(line) = 0;
       break;
 
       // Regular walk many retriggerable
@@ -2067,7 +1989,7 @@ void P_ShootSpecialLine
   {
     case 24:
       // 24 G1 raise floor to highest adjacent
-      if (EV_DoFloor(line,raiseFloor))
+      EV_DoFloor(line,raiseFloor);
         P_ChangeSwitchTexture(line,0);
       break;
 
@@ -2171,8 +2093,9 @@ void P_PlayerInSpecialSector (player_t* player)
         break;
 
       case 11:
+        /* Changed for the JT5295 port: as Doom 1.9: the harm comes every 32 tics, not at every one. */
+        _g->player.cheats &= ~CF_GODMODE; //Vanilla disables GodMode in floor-11
         if (!(_g->leveltime&0x1f))
-          _g->player.cheats -= CF_GODMODE; //Vanilla disables GodMode in floor-11
           P_DamageMobj (player->mo, NULL, NULL, 20);
 
         if (player->health <= 10)
@@ -2352,7 +2275,6 @@ void P_SpawnSpecials (void)
       case 4:
         // strobe fast/death slime
         P_SpawnStrobeFlash(sector,FASTDARK,0);
-        sector->special |= 3<<DAMAGE_SHIFT; //jff 3/14/98 put damage bits in
         break;
 
       case 8:
