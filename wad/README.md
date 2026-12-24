@@ -1,51 +1,32 @@
 # WAD
 
-`doom1_e1m1.wad` is what the camera plays: the shareware DOOM IWAD in **GBADoom's processed format**, with E1M1 as the only map,
-trimmed to 1.48 MB so it fits the 1.5 MiB RAM region the firmware reserves for it. `seed_doom1_e1m1_sfx.wad` (3.2 MB) is its
-source: the reference console port's E1M1 WAD with the DOOM sound lumps merged back in.
-
-```sh
-python3 tools/wad_trim.py --in wad/seed_doom1_e1m1_sfx.wad --engine firmware/GBADoom --out wad/doom1_e1m1.wad --report
-```
-
-`wad_trim.py` keeps the directory of the WAD exactly as it is (every lump keeps its name and number, so sprite, flat and
-texture ranges and name lookups behave as before) and **empties the lumps the map cannot reach**. What it keeps:
+What the camera plays is **`doom.wad`, all nine levels of the shareware episode** (4.2 MB), made by `make` in `firmware/` (`build/doom.wad`) from the two
+files here, and read from the folder `APPS` of the memory card.
 
 | | |
 |---|---|
-| Everything outside sprites / patches / flats | except the help, credit, intermission and demo lumps and the text screen |
-| Sprites | those of the things placed on E1M1 and their state chains (parsed from `info.c`), the player's weapons (fist, pistol, shotgun, chaingun; `--all-weapons` adds the rest), puffs, blood, teleport fog, imp fireballs |
-| Textures and patches | the textures used by the map's sidedefs, their animation and switch partners, and the patches they are built from |
-| Flats | those the sectors use plus the rest of their animation group |
-| Sounds | the sound effects of the kept monsters and a fixed set of weapon, player and world sounds, **resampled to 8 kHz** (`--sound-rate`) |
-| Palettes | `PLAYPAL` and `PLAYPAL1` (two gamma levels; the engine clamps the menu to that) |
+| `doom1_gba.wad` | the shareware IWAD in **GBADoom's processed format**: lumps on multiples of 4 bytes, levels and graphics converted, no sounds, no music |
+| `shareware/doom1.wad` | the shareware DOOM IWAD, version 1.9, exactly as id Software released it (md5 `f0cefca49926d00903cf57551d901abe`, sha1 `5b2e249b9c5133ec987b3ea77596381dc0d6bc1d`): the sounds, the music and the instrument table |
 
-The result is checked three ways: on the host (the directory still parses, the data is 4-byte aligned), on the camera (builds with
-`DOOM_STATS=1` print `EMPTY LUMP requested: NAME` the first time the engine asks for a lump that was emptied; `tools/bot.py` walks
-around for a while) and by playing it. The first two found nothing in a two-minute run; the whole map has not been played through.
+`doom1_gba.wad` was made once, on 2026-12-24, by GBADoom's converter: [github.com/doomhack/GBADoom](https://github.com/doomhack/GBADoom) at commit `4ea9f48`
+(`GbaWadUtil`, built with Homebrew's Qt 6), with the `gbadoom.wad` of commit `202996b` beside it: `GbaWadUtil -in shareware/doom1.wad -out doom1_gba.wad`.
+The converter's current version writes a format that this engine does not read.
 
-The firmware wants the processed format: lump data 4-byte aligned, level geometry and graphics converted by GBADoom's
-`GbaWadUtil`. A raw `doom1.wad` will not work.
+## `doom.wad`
 
-## The original shareware WAD, and the other maps
+[`tools/pack_episode.py`](../tools/pack_episode.py) makes it and describes the file. The camera has room for one level at a time (at most 2.2 MB of 4). For each level,
+[`tools/wad_trim.py`](../tools/wad_trim.py) finds out what it needs: the sprites of what is on the level and what they turn into, the textures and flats of its walls and floors
+with their animations, the sounds of its monsters. What all nine need (1.3 MB: weapons, status bar, menus, intermission, most sounds) is read once; the
+rest, 0.5 to 1 MB, at each change of level ([`firmware/port/wad.c`](../firmware/port/wad.c)). Sounds are resampled to 8 kHz.
 
-`shareware/doom1.wad` is the shareware DOOM IWAD, version 1.9, exactly as id Software released it (md5 `f0cefca49926d00903cf57551d901abe`,
-sha1 `5b2e249b9c5133ec987b3ea77596381dc0d6bc1d`). The two files above have no music, so `make` in `firmware/` takes the scores and the
-instrument table from this one (`tools/music/gen_tables.py`).
+Not in it, since the engine never asks for them: the recorded games of the title screen, the help and credit pages, gamma levels above the second, the plasma rifle and the BFG.
 
-`tools/e1maps/` holds scripts from a study of the rest of episode 1: `mkseed.py` makes a one-map seed WAD from the output of GBADoom's
-`GbaWadUtil`, `wad_trim.py` (in `tools/`) trims it, `breakdown.py` and `cmp.py` measure and compare the results.
+Builds with `DOOM_STATS=1` print `EMPTY LUMP requested: NAME` the first time the engine asks for something that is not loaded. `make TOUR=8 BUILD=build-tour` makes a
+program that plays itself through all nine levels to the end of the episode, 8 seconds in each: it reported none.
 
-## Putting it on the camera
-
-* **SD card:** copy `doom1_e1m1.wad` to the root of a FAT/exFAT card and name it `DOOM.WAD`.
-* **In the program's own file** for the Vision Print Camera 211646 (branch `pure-rust`, `firmware/build/doom.elf`): made by `make`, compressed
-  (`tools/pack_wad.py`) and unpacked at the start (`firmware/port/wad.c`). The only way there; the ones below are the other branches'.
-* **In the firmware image:** `tools/spi_pack.py --wad wad/doom1_e1m1.wad` embeds a deflate-compressed copy (681 KB) in the free flash.
-  It is used when there is no card, or no `DOOM.WAD` on it.
-* **Over USB, while developing:** `tools/load_wad.py wad/doom1_e1m1.wad`.
+`tools/e1maps/` holds the scripts of the study before this one.
 
 ## Licence
 
 The DOOM shareware IWAD is freely redistributable under id Software's shareware terms; it is not GPL. The GPL applies to the engine
-source, not to the game data. Retail WADs are not redistributable. The trimmed WAD here removes content, adds none.
+source, not to the game data. Retail WADs are not redistributable. The files made here from it remove content and add none (but GBADoom's few menu pictures).

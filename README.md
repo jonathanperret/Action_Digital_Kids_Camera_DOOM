@@ -3,9 +3,9 @@
 > **This branch, `pure-rust`, builds for one camera: the Vision Print Camera 211646.** The game is still C, but nothing under it is: start-up, clock,
 > screen, sound, keys, USB link, heap and the way back to the launcher are the Rust library `rust-sdk/doom-platform` of
 > [vision-print-cam](https://github.com/jonathanperret/vision-print-cam), through its one header, `platform.h`. No `appotech-sdk`, TinyUSB or FatFs. The
-> game data is in the program, and the program runs from RAM. To build it: `make -C doom/image` in vision-print-cam, or `make VPC=/path/to/vision-print-cam
+> game data, all nine levels of the shareware episode, is read from the memory card a level at a time ([wad/README.md](wad/README.md)), and the program runs from RAM. To build it: `make -C doom/image` in vision-print-cam, or `make VPC=/path/to/vision-print-cam
 > PREFIX=/path/to/the/C/compiler` in `firmware/`. The two cameras below, which need the C SDK, are on the other branches; the rest of this page, `docs/`, and the
-> scripts of `tools/` that launch, install or talk to those builds (all but `ladder_test.c`, `pack_wad.py`, `wad_trim.py`, `music/`, `e1maps/` and
+> scripts of `tools/` that launch, install or talk to those builds (all but `ladder_test.c`, `pack_episode.py`, `wad_trim.py`, `music/`, `e1maps/` and
 > `tests/`) are about them. `tools/camtest.py` of vision-print-cam presses the keys and takes pictures of the screen here.
 
 <img src="images/doom-ingame-on-hardware.jpg" width="440" alt="DOOM running on both cameras">
