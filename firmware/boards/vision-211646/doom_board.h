@@ -56,6 +56,6 @@
 #define BOARD_POWER_MENU_MS     650u   /* held this long = menu key */
 #define BOARD_POWER_OFF_MS     3000u   /* held this long = power the camera off */
 
-/* Key handling: input_vision211646.c (one key at a time: all seven are on one ladder). */
+/* Key handling: input_vision211646.c (several keys at once: ladder_vision211646.h). */
 
 #endif
