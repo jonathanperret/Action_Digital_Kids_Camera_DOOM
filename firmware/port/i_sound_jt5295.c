@@ -10,8 +10,8 @@
  * MIX_BLOCK / 16000 s = 64 ms, which is also the longest the engine may go without polling before the DAC runs dry
  * (it is then started again, and that is counted; the stats line prints it).
  *
- * Sample data is not copied: DOOM's DS* lumps are read straight out of the WAD in RAM. The trimmed WAD has the sounds
- * resampled to 8 kHz (tools/wad_trim.py), mixed here at 16 kHz.
+ * Sample data is not copied: DOOM's DS* lumps are read straight out of the WAD in RAM. The game data has the sounds
+ * resampled to 8 kHz (tools/pack_episode.py), mixed here at 16 kHz.
  */
 #include <stdint.h>
 #include <string.h>
@@ -71,10 +71,14 @@ static int lump_of(int sfxid)
         }
         name[2 + i] = 0;
         lump = W_CheckNumForName(name);
-        if (lump >= 0 && W_LumpLength(lump) <= 8) lump = -1;   /* emptied by tools/wad_trim.py */
     }
     lump_cache[sfxid] = lump;
     return lump;
+}
+
+void plat_sound_stop(void)
+{
+    for (unsigned i = 0; i < NUM_CHANNELS; i++) chans[i].active = 0;
 }
 
 int I_StartSound(int id, int channel, int vol, int sep)
@@ -87,13 +91,14 @@ int I_StartSound(int id, int channel, int vol, int sep)
     const int lump = lump_of(id);
     if (lump < 0) return -1;
 
+    const int32_t avail = W_LumpLength(lump) - 8;
+    if (avail <= 0) return -1;                 /* not in this map */
     const uint8_t *p = (const uint8_t *)W_CacheLumpNum(lump);
     if (!p) return -1;
 
     const unsigned rate = (unsigned)p[2] | ((unsigned)p[3] << 8);
     uint32_t count = (uint32_t)p[4] | ((uint32_t)p[5] << 8) | ((uint32_t)p[6] << 16) | ((uint32_t)p[7] << 24);
-    const int32_t avail = W_LumpLength(lump) - 8;
-    if (avail <= 0 || !rate) return -1;
+    if (!rate) return -1;
     if (count > (uint32_t)avail) count = (uint32_t)avail;
 
     chan_t *c = &chans[channel];
@@ -164,13 +169,19 @@ void I_InitSound(void)
     lprintf(LO_INFO, "I_InitSound: DAC ready, %u Hz mono", MIX_RATE);
 }
 
-/* Music: the MUS scores and the GENMIDI instruments are built in (music_data.inc, from the shareware IWAD; the trimmed WAD has none),
- * played by a small FM synthesizer (music_fm.c) and summed with the effects in mix_block(). Only the tracks this one-map build can reach. */
+/* Music: the scores are lumps of the game data, played by a small FM synthesizer (music_fm.c) with the GENMIDI instruments (music_data.inc, from the
+ * shareware IWAD) and summed with the effects in mix_block(). A map's score goes away with the map: P_SetupLevel stops it before. */
 void I_PlaySong(int handle, int looping)
 {
-    if (handle == mus_e1m1) mus_play(mus_e1m1_score, sizeof mus_e1m1_score, looping);
-    else if (handle == mus_intro || handle == mus_introa) mus_play(mus_introa_score, sizeof mus_introa_score, looping);
-    else mus_stop();
+    char name[9] = "D_E1M0";
+    if (handle >= mus_e1m1 && handle <= mus_e1m9) name[5] = (char)('1' + handle - mus_e1m1);
+    else if (handle == mus_inter) strcpy(name, "D_INTER");
+    else if (handle == mus_victor) strcpy(name, "D_VICTOR");
+    else if (handle == mus_intro || handle == mus_introa) strcpy(name, "D_INTROA");
+    else { mus_stop(); return; }
+    const int lump = W_CheckNumForName(name);
+    if (lump < 0 || W_LumpLength(lump) <= 0) { printf("no music %s\n", name); mus_stop(); return; }
+    mus_play(W_CacheLumpNum(lump), (unsigned)W_LumpLength(lump), looping);
 }
 void I_PauseSong(int handle)             { (void)handle; mus_pause(1); }
 void I_ResumeSong(int handle)            { (void)handle; mus_pause(0); }

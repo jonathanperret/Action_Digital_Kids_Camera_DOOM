@@ -29,6 +29,10 @@
 #include "plat.h"
 #include "plat_input.h"
 
+#if DOOM_TOUR
+uint16_t tour_keys(void);
+#endif
+
 static uint32_t power_down_ms;
 static unsigned power_state;        /* 0 idle, 1 held (candidate tap), 2 menu sent (counting to power-off) */
 static unsigned power_armed;        /* the press that powered the camera on is ignored until it is released */
@@ -67,6 +71,15 @@ static unsigned read_keys(void)
         if ((uint32_t)v > high) high = (uint32_t)v;
     }
     return ladder_feed(&ladder, sum, high - low);
+}
+
+/* While the game waits for a card. */
+void plat_input_wait(void)
+{
+    static uint32_t since;
+    if (!(read_keys() & K_POWER)) since = 0;
+    else if (!since) since = plat_ms() | 1u;
+    else if (plat_ms() - since >= BOARD_POWER_OFF_MS) platform_exit();
 }
 
 void I_ProcessKeyEvents(void)
@@ -115,5 +128,8 @@ void I_ProcessKeyEvents(void)
         else keys |= pulse_keys;
     }
 
+#if DOOM_TOUR
+    keys = tour_keys();
+#endif
     plat_post_keys(keys);
 }

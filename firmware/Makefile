@@ -1,6 +1,7 @@
 # DOOM for the Vision Print Camera 211646 (Action, AppoTech JT5295, OpenRISC).
 #
-#   make          build/doom.elf, the program, game data included; build/doom-linked.elf, the same with its symbols
+#   make          build/doom.wad, the game data for the memory card;
+#                 build/doom.elf, the program; build/doom-linked.elf, the same with its symbols
 #   make clean
 #
 # Needs, all with defaults and all given by doom/image/Makefile of vision-print-cam:
@@ -8,20 +9,20 @@
 #                 that the game stands on, and its tools/vpc checks and packs the program. `cargo vpc setup` there gets the Rust compiler
 #   PREFIX=/path  the C compiler with its C library, picolibc (docs/TOOLCHAIN.md)
 #   THUMBNAIL=/path/to/a.png  the picture the camera's launcher shows, 96 x 72
-#   WAD=/path     other game data (wad/README.md)
+#   TOUR=8        for tests: the game plays itself, 8 seconds in each map (port/tour.c)
 
 ROOT    := $(abspath ..)
 VPC     ?= $(abspath $(ROOT)/../vision-print-cam)
 PREFIX  ?= $(ROOT)/toolchain/install
-WAD     ?= ../wad/doom1_e1m1.wad
 THUMBNAIL ?=
 CC      := $(PREFIX)/bin/or1k-appotech-elf-gcc
 SIZE    := $(PREFIX)/bin/or1k-appotech-elf-size
-BUILD   := build
+BUILD   ?= build
 PORT    := port
 GBA     := GBADoom
 # 1 = print frame/timing statistics in the log every few seconds
 DOOM_STATS ?= 1
+TOUR    ?= 0
 
 PLATFORM := $(VPC)/rust-sdk/doom-platform
 LIBRARY  := $(VPC)/rust-sdk/target/or1k-appotech-none/debug/libplatform.a
@@ -33,7 +34,7 @@ endif
 
 # Engine: everything except the GBA-only IWAD blob and the Maxmod audio layer (replaced by port/i_sound_jt5295.c).
 SOURCES := $(filter-out $(GBA)/source/doom_iwad.c $(GBA)/source/i_audio.c,$(wildcard $(GBA)/source/*.c)) $(wildcard $(PORT)/*.c)
-OBJECTS := $(patsubst %,$(BUILD)/doom/%.o,$(notdir $(SOURCES)) wad_data.S)
+OBJECTS := $(patsubst %,$(BUILD)/doom/%.o,$(notdir $(SOURCES)))
 VPATH   := $(GBA)/source:$(PORT)
 
 # The music scores and instruments, taken from the shareware IWAD.
@@ -41,12 +42,12 @@ MUSIC_GEN := ../tools/music/gen_tables.py
 MUSIC_WAD := ../wad/shareware/doom1.wad
 
 CFLAGS := $(EXTRA_CFLAGS) -g -O2 -std=gnu11 -mappotech -fno-delayed-branch -fno-pic -ffunction-sections -fdata-sections -fno-common -Wall -Wextra \
-    -I$(GBA)/include -I$(PORT) -I$(BUILD)/music -I$(BUILD)/wad -Iboards/vision-211646 -I$(PLATFORM) \
+    -I$(GBA)/include -I$(PORT) -I$(BUILD)/music -Iboards/vision-211646 -I$(PLATFORM) \
     -Wno-switch-outside-range -Wno-unused -Wno-sign-compare -Wno-incompatible-pointer-types -Wno-implicit-fallthrough \
-    -Wno-missing-field-initializers -Wno-old-style-declaration -Wno-enum-conversion -Wno-uninitialized -Wno-maybe-uninitialized -Wno-switch -Wno-unused-parameter -Wno-array-bounds -Wno-stringop-overflow -DDOOM_STATS=$(DOOM_STATS)
+    -Wno-missing-field-initializers -Wno-old-style-declaration -Wno-enum-conversion -Wno-uninitialized -Wno-maybe-uninitialized -Wno-switch -Wno-unused-parameter -Wno-array-bounds -Wno-stringop-overflow -DDOOM_STATS=$(DOOM_STATS) -DDOOM_TOUR=$(TOUR)
 
 .PHONY: all clean FORCE
-all: $(BUILD)/doom.elf
+all: $(BUILD)/doom.elf $(BUILD)/doom.wad
 FORCE:
 
 $(BUILD)/doom.elf: $(BUILD)/doom-linked.elf $(THUMBNAIL)
@@ -66,16 +67,14 @@ $(LIBRARY): FORCE
 
 $(BUILD)/doom/%.c.o: %.c Makefile | $(BUILD)/doom
 	$(CC) $(CFLAGS) $(if $(filter i_main.c,$(notdir $<)),-Dmain=doom_main) -MMD -MP -c $< -o $@
-$(BUILD)/doom/%.S.o: %.S $(BUILD)/wad/wad_size.h Makefile | $(BUILD)/doom
-	$(CC) -mappotech -Wa,-I$(BUILD)/wad -c $< -o $@
 
 $(BUILD)/music/music_data.inc: $(MUSIC_GEN) $(MUSIC_WAD)
 	mkdir -p $(@D) && python3 $(MUSIC_GEN) $(MUSIC_WAD) $(@D)
 $(BUILD)/doom/i_sound_jt5295.c.o: $(BUILD)/music/music_data.inc
 
-$(BUILD)/wad/wad_size.h: ../tools/pack_wad.py $(WAD)
-	python3 ../tools/pack_wad.py $(WAD) $(@D)
-$(BUILD)/doom/wad.c.o: $(BUILD)/wad/wad_size.h
+# The game data: all nine maps, cut into what each needs (wad/README.md).
+$(BUILD)/doom.wad: ../tools/pack_episode.py ../tools/wad_trim.py ../wad/doom1_gba.wad $(MUSIC_WAD) | $(BUILD)/doom
+	python3 $< --full ../wad/doom1_gba.wad --raw $(MUSIC_WAD) --engine $(GBA) --out $@
 
 $(BUILD)/doom:
 	mkdir -p $@

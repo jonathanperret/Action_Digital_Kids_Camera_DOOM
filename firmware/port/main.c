@@ -1,6 +1,6 @@
 /*
  * Entry point. What starts the camera and drives it is the Rust library behind platform.h: it has set up the clock, the caches, the watchdog and the
- * memory by the time main() runs. This unpacks the game data and hands over to GBADoom's own main, which i_main.c renames to
+ * memory by the time main() runs. This reads the game data and hands over to GBADoom's own main, which i_main.c renames to
  * doom_main at build time.
  */
 #include <stdio.h>
@@ -35,8 +35,8 @@ int main(void)
     printf("DOOM for the %s, build %s\n", BOARD_NAME, platform_build_id());
     plat_display_clear();
     plat_input_init();
-    if (plat_load_wad() != 0)
-        for (;;) plat_poll();   /* message is on screen; keep USB alive so the camera can be recovered */
+    plat_load_wad();
+    plat_load_saves();
     plat_display_clear();
     return doom_main(0, 0);
 }

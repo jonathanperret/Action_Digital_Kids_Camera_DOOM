@@ -49,6 +49,12 @@ FIXED_SOUNDS = [
 ]
 
 
+# What a player can bring from one map of the shareware episode to the next (tools/pack_episode.py): chainsaw and rocket launcher too.
+EPISODE_WEAPON_SPRITES = WEAPON_SPRITES | {'SAWG', 'MISG', 'MISF'}
+EPISODE_TYPES = ['MT_ROCKET']
+EPISODE_SOUNDS = ['rlaunc', 'sawup', 'sawidl', 'sawful', 'sawhit', 'slop']
+
+
 def resample(blob, target):
     """DMX sound lump: u16 format (3), u16 rate, u32 samples, then 8-bit unsigned PCM. Linear resample down to `target`."""
     fmt, rate, count = struct.unpack_from('<HHI', blob, 0)
@@ -152,44 +158,32 @@ def state_chain(first, states, names, seen):
     return out
 
 
-def main():
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument('--in', dest='src', required=True)
-    ap.add_argument('--engine', required=True, help='firmware/GBADoom directory (info.c, sounds.c, p_spec.c ...)')
-    ap.add_argument('--out', required=True)
-    ap.add_argument('--map', default='E1M1')
-    ap.add_argument('--no-sounds', action='store_true', help='drop every DS* lump')
-    ap.add_argument('--keep-all-sprites', action='store_true')
-    ap.add_argument('--all-weapons', action='store_true', help='keep the weapon sprites E1M1 cannot reach')
-    ap.add_argument('--gamma-levels', type=int, default=2, help='gamma palettes to keep (PLAYPAL, PLAYPAL1..); the port clamps to this')
-    ap.add_argument('--sound-rate', type=int, default=8000, help='resample kept sounds down to this rate (0 = leave alone)')
-    ap.add_argument('--report', action='store_true')
-    a = ap.parse_args()
-
-    lumps = read_wad(a.src)
+def needed(lumps, tables, engine, map_name, weapons=EPISODE_WEAPON_SPRITES, extra_types=EPISODE_TYPES, extra_sounds=EPISODE_SOUNDS, info=None):
+    """For each lump, whether it is needed to play map_name: a list. Lumps outside the sprites, patches, flats and sounds always are.
+    `tables` is what parse_engine(engine) returned. `info`, a dictionary, gets what a report shows."""
     index = {}
     for i, (n, _) in enumerate(lumps):
         index.setdefault(n, i)
-    sprites, states, state_names, types, byednum, enum_names, table_names = parse_engine(a.engine)
+    sprites, states, state_names, types, byednum, enum_names, table_names = tables
 
     def lump(name):
         return lumps[index[name]][1] if name in index else b''
 
     # ---- map lumps
-    mi = index[a.map]
+    mi = index[map_name]
     mapl = {lumps[mi + k][0]: lumps[mi + k][1] for k in range(1, 11)}
     things = mapl['THINGS']
     ednums = {struct.unpack_from('<hhHhH', things, i)[3] for i in range(0, len(things), 10)}
     wanted_types = {byednum[e] for e in ednums if e in byednum}
     missing = sorted(e for e in ednums if e not in byednum)
-    wanted_types |= {t for t in EXTRA_TYPES if t in types}
+    wanted_types |= {t for t in [*EXTRA_TYPES, *extra_types] if t in types}
     # projectiles of placed shooters that EXTRA_TYPES does not cover (added in e1maps copy; the original only had E1M1)
     for shooter, shot in (('MT_BRUISER', 'MT_BRUISERSHOT'), ('MT_KNIGHT', 'MT_BRUISERSHOT')):
         if shooter in wanted_types and shot in types:
             wanted_types.add(shot)
 
-    keep_sprites = set(ALL_WEAPON_SPRITES if a.all_weapons else WEAPON_SPRITES) | FIXED_SPRITES
-    keep_sounds = set(FIXED_SOUNDS)
+    keep_sprites = set(weapons) | FIXED_SPRITES
+    keep_sounds = set(FIXED_SOUNDS) | set(extra_sounds)
     for t in sorted(wanted_types):
         f = types[t]
         seen = set()
@@ -227,13 +221,13 @@ def main():
         for t in (top, bot, mid):
             if 0 <= t < ntex:
                 used_tex.add(t)
-    sky = {'E1': 'SKY1', 'E2': 'SKY2', 'E3': 'SKY3', 'E4': 'SKY4'}.get(a.map[:2], 'SKY1')
+    sky = {'E1': 'SKY1', 'E2': 'SKY2', 'E3': 'SKY3', 'E4': 'SKY4'}.get(map_name[:2], 'SKY1')
     if sky in tex_index:
         used_tex.add(tex_index[sky])
 
-    src_spec = Path(a.engine, 'source', 'p_spec.c').read_text()
+    src_spec = Path(engine, 'source', 'p_spec.c').read_text()
     anims = re.findall(r'\{(true|false),\s*"(\w+)",\s*"(\w+)"', src_spec)   # (is texture, last, first)
-    src_sw = Path(a.engine, 'source', 'p_switch.c').read_text()
+    src_sw = Path(engine, 'source', 'p_switch.c').read_text()
     switches = re.findall(r'\{"(\w+)",\s*"(\w+)",\s*\d\}', src_sw)
 
     tex_seen = {tex_name[t] for t in used_tex}
@@ -269,31 +263,63 @@ def main():
     s_start, s_end = index['S_START'], index['S_END']
     p_start = index.get('P1_START', index.get('P_START'))
     p_end = index.get('P1_END', index.get('P_END'))
+    if info is not None:
+        info.update(sprites=keep_sprites, patches=keep_patches, flats=used_flats, sounds=keep_sounds, textures=used_tex, types=wanted_types,
+                    missing=missing)
+    keep = []
+    for i, (name, _) in enumerate(lumps):
+        if s_start < i < s_end:
+            keep.append(name[:4] in keep_sprites)
+        elif p_start < i < p_end:
+            keep.append(name in keep_patches)
+        elif f_start < i < f_end:
+            keep.append(name in used_flats)
+        elif name.startswith('DS') and i > f_end:
+            keep.append(name[2:].lower() in keep_sounds)
+        else:
+            keep.append(True)
+    return keep
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument('--in', dest='src', required=True)
+    ap.add_argument('--engine', required=True, help='firmware/GBADoom directory (info.c, sounds.c, p_spec.c ...)')
+    ap.add_argument('--out', required=True)
+    ap.add_argument('--map', default='E1M1')
+    ap.add_argument('--no-sounds', action='store_true', help='drop every DS* lump')
+    ap.add_argument('--keep-all-sprites', action='store_true')
+    ap.add_argument('--all-weapons', action='store_true', help='keep the weapon sprites E1M1 cannot reach')
+    ap.add_argument('--gamma-levels', type=int, default=2, help='gamma palettes to keep (PLAYPAL, PLAYPAL1..); the port clamps to this')
+    ap.add_argument('--sound-rate', type=int, default=8000, help='resample kept sounds down to this rate (0 = leave alone)')
+    ap.add_argument('--report', action='store_true')
+    a = ap.parse_args()
+
+    lumps = read_wad(a.src)
+    info = {}
+    keeps = needed(lumps, parse_engine(a.engine), a.engine, a.map, ALL_WEAPON_SPRITES if a.all_weapons else WEAPON_SPRITES, (), (), info)
+    names = [n for n, _ in lumps]
+    s_start, s_end, f_end = names.index('S_START'), names.index('S_END'), names.index('F1_END' if 'F1_END' in names else 'F_END')
     kept = dropped = 0
     out = []
     saved = {'sprites': 0, 'patches': 0, 'flats': 0, 'sounds': 0, 'other': 0}
     for i, (name, blob) in enumerate(lumps):
-        keep = True
+        keep = keeps[i]
         cat = 'other'
         if name in DROP or name.startswith(DROP_PREFIX):
             keep = False
         elif s_start < i < s_end:
             cat = 'sprites'
-            keep = a.keep_all_sprites or name[:4] in keep_sprites
-        elif p_start < i < p_end:
-            cat = 'patches'
-            keep = name in keep_patches
-        elif f_start < i < f_end:
-            cat = 'flats'
-            keep = name in used_flats
+            keep = a.keep_all_sprites or keep
         elif name.startswith('DS') and i > f_end:
             cat = 'sounds'
-            keep = (not a.no_sounds) and name[2:].lower() in keep_sounds
+            keep = keep and not a.no_sounds
             if keep and a.sound_rate:
                 blob = resample(blob, a.sound_rate)
         elif re.fullmatch(r'PLAYPAL[1-5]', name):
-            cat = 'other'
             keep = int(name[-1]) < a.gamma_levels
+        elif not keep:
+            cat = 'flats' if i < f_end and i > names.index('F_START') else 'patches'
         if not keep and blob:
             saved[cat] += len(blob)
             dropped += 1
@@ -304,14 +330,14 @@ def main():
 
     size = write_wad(a.out, out)
     print(f'{a.src} -> {a.out}: {size} bytes ({size / 1024:.0f} KiB); kept {kept} lumps with data, emptied {dropped}')
-    if missing:
-        print(f'note: thing types without a mobjinfo entry (ignored): {missing}')
+    if info['missing']:
+        print('note: thing types without a mobjinfo entry (ignored):', info['missing'])
     if a.report:
         print('emptied bytes per group:', {k: v for k, v in saved.items() if v})
-        print('map thing types:', sorted(wanted_types))
-        print('sprites kept:', ' '.join(sorted(keep_sprites)))
-        print('textures used:', len(used_tex), 'patches kept:', len(keep_patches), 'flats kept:', len(used_flats))
-        print('sounds kept:', ' '.join(sorted(keep_sounds)))
+        print('map thing types:', sorted(info['types']))
+        print('sprites kept:', ' '.join(sorted(info['sprites'])))
+        print('textures used:', len(info['textures']), 'patches kept:', len(info['patches']), 'flats kept:', len(info['flats']))
+        print('sounds kept:', ' '.join(sorted(info['sounds'])))
 
 
 if __name__ == '__main__':

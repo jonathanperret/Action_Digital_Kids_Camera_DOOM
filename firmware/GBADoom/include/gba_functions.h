@@ -84,10 +84,18 @@ inline static void* ByteFind(byte* mem, byte val, unsigned int count)
     return NULL;
 }
 
+/* Changed for the JT5295 port: port/saves.c keeps them on the memory card. */
+#ifndef GBA
+void plat_sram_read(void *to, unsigned size, unsigned offset);
+void plat_sram_write(const void *from, unsigned size, unsigned offset);
+#endif
+
 inline static void SaveSRAM(const byte* eeprom, unsigned int size, unsigned int offset)
 {
 #ifdef GBA
     ByteCopy((byte*)(0xE000000 + offset), eeprom, size);
+#else
+    plat_sram_write(eeprom, size, offset);
 #endif
 }
 
@@ -95,6 +103,8 @@ inline static void LoadSRAM(byte* eeprom, unsigned int size, unsigned int offset
 {
 #ifdef GBA
     ByteCopy(eeprom, (byte*)(0xE000000 + offset), size);
+#else
+    plat_sram_read(eeprom, size, offset);
 #endif
 }
 

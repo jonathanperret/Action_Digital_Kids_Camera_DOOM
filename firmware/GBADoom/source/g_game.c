@@ -671,61 +671,9 @@ void G_SecretExitLevel (void)
 // G_DoCompleted
 //
 
-/*
- * Changed for this console: reboot when the finished level has no
- * successor in the WAD.
- *
- * The flash only fits a trimmed IWAD, so after E1M1 there is no E1M2.
- * A first attempt returned to the title screen from G_DoWorldDone, which
- * still hung - the intermission screen runs before that and wants
- * graphics for the "next level" that are not there either. So the reset
- * goes here, at the very first instruction after the exit is taken, where
- * nothing downstream can trip over the missing map.
- *
- * A system reset is a clean restart on this console: the boot ROM runs,
- * the bootloader re-initialises the flash controller and jumps back to
- * 0x08004000, and the player lands on the DOOM title screen.
- *
- * Harmless with a full WAD: the next map exists and this does nothing.
- */
-static boolean G_NextMapExists(void)
-{
-    char name[9];
-    int  map = _g->gamemap + 1;
-
-    if (_g->gamemode == commercial)
-    {
-        if (map < 1 || map > 99) return false;
-        name[0] = 'M'; name[1] = 'A'; name[2] = 'P';
-        name[3] = '0' + (map / 10);
-        name[4] = '0' + (map % 10);
-        name[5] = 0;
-    }
-    else
-    {
-        if (map < 1 || map > 9) return false;
-        name[0] = 'E';
-        name[1] = '0' + _g->gameepisode;
-        name[2] = 'M';
-        name[3] = '0' + map;
-        name[4] = 0;
-    }
-    return W_CheckNumForName(name) != -1;
-}
-
-extern void I_Reboot_console(void);   /* port/i_system_console.c */
-
 void G_DoCompleted (void)
 {
     _g->gameaction = ga_nothing;
-
-    if (!G_NextMapExists()) {
-        I_Reboot_console();        // does not return where the image is in flash
-        /* Changed for the Vision Print Camera 211646: its image only lives in RAM, so a reboot would
-         * end in the camera's own firmware. There I_Reboot_console() returns and the map starts again. */
-        G_DeferedInitNew(_g->gameskill, _g->gameepisode, _g->gamemap);
-        return;
-    }
 
     if (_g->playeringame)
         G_PlayerFinishLevel(0);        // take away cards and stuff
@@ -954,7 +902,10 @@ void G_DoLoadGame()
     gba_save_data_t* savedata = &saveslots[_g->savegameslot];
 
     if(savedata->save_present != 1)
+    {
+        Z_Free(loadbuffer);
         return;
+    }
 
     _g->gameskill = savedata->gameskill;
     _g->gameepisode = savedata->gameepisode;

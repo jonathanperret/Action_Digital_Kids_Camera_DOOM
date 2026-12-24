@@ -125,6 +125,14 @@ static void W_AddFile()
 //it from W_CheckNumForName() and releases that frame first, so the write to
 //*lump lands on the already freed stack slot holding the return address.
 
+static unsigned int LumpHash(const char* name)
+{
+    unsigned int h = 0;
+    for(int i = 0; i < 8 && name[i]; i++)
+        h = h * 31 + (byte)name[i];
+    return (h ^ (h >> 8)) & 255;
+}
+
 static int FindLumpByName(const char* name, const filelump_t** lump)
 {
     const wadinfo_t* header;
@@ -139,7 +147,25 @@ static int FindLumpByName(const char* name, const filelump_t** lump)
         int_64_t nameint = 0;
         strncpy((char*)&nameint, name, 8);
 
-        for(int i = header->numlumps - 1; i >= 0; i--)
+        /* Changed for the JT5295 port: the names are indexed (the port's directory keeps its names and order when another map is loaded).
+         * Going through all of them took seconds at the start of a map. As before, the last of several with one name is found. */
+        static short first[256], next[2048];
+        static boolean indexed;
+        if(header->numlumps > 2048)
+            I_Error("W_Init: too many lumps");
+        if(!indexed)
+        {
+            memset(first, -1, sizeof first);
+            for(int i = 0; i < header->numlumps; i++)
+            {
+                const unsigned int h = LumpHash(fileinfo[i].name);
+                next[i] = first[h];
+                first[h] = i;
+            }
+            indexed = true;
+        }
+
+        for(int i = first[LumpHash((const char*)&nameint)]; i >= 0; i = next[i])
         {
             //This is a bit naughty with alignment.
             //For x86 doesn't matter because unaligned loads

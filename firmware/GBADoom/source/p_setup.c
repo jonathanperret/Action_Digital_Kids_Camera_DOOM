@@ -461,6 +461,8 @@ void P_FreeLevelData()
 //
 // killough 5/3/98: reformatted, cleaned up
 
+static int loaded_map;
+
 void P_SetupLevel(int episode, int map, int playermask, skill_t skill)
 {
     int   i;
@@ -476,10 +478,19 @@ void P_SetupLevel(int episode, int map, int playermask, skill_t skill)
     // Initial height of PointOfView will be set by player think.
     _g->player.viewz = 1;
 
-    // Make sure all sounds are stopped before Z_FreeTags.
-    S_Start();
+    /* Changed for the JT5295 port: the data of the map comes from the memory card, in place of the last map's, music included. So everything that
+     * uses the old data stops first. S_Start() begins the new music. */
+    {
+        extern void plat_sound_stop(void), plat_load_map(int);
+        S_Stop();
+        if (map != loaded_map) S_StopMusic();
+        plat_sound_stop();
+        P_FreeLevelData();
+        plat_load_map(map);
+        loaded_map = map;
+    }
 
-    P_FreeLevelData();
+    S_Start();
 
     //Load the sky texture.
     R_GetTexture(_g->skytexture);

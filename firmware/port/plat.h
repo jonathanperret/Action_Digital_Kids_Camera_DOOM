@@ -29,7 +29,19 @@ void plat_input_init(void);
 /* Times the speaker ran out of blocks. */
 unsigned plat_audio_underruns(void);
 
-/* Unpacks the WAD; 0 if it is good. */
-int plat_load_wad(void);
+/* The game data on the memory card (wad.c). Both wait for a card if there is none. plat_load_map: what map 1 to 9 of the episode needs, in place of
+ * the last map's. */
+void plat_load_wad(void);
+void plat_load_map(int map);
+/* While nothing else runs: POWER held goes back to the launcher or turns the camera off. */
+void plat_input_wait(void);
+
+/* The sounds that play are cut off: their data is about to go. */
+void plat_sound_stop(void);
+
+/* The saved games and settings (saves.c). */
+void plat_load_saves(void);
+void plat_sram_read(void *to, unsigned size, unsigned offset);
+void plat_sram_write(const void *from, unsigned size, unsigned offset);
 
 #endif

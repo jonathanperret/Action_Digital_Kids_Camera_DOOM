@@ -224,8 +224,5 @@ void I_Quit_e32(void)
     for (;;) plat_poll();
 }
 
-/* After the last map of the (single map) WAD g_game.c calls this, then starts the map again: a reboot would end in the camera's own firmware. */
-void I_Reboot_console(void) { }
-
 /* ------------------------------------------------------------------ zone memory (GBADoom/source/z_zone.c) */
 unsigned char doom_zone_storage[256 * 1024] DOOM_BUFFER;

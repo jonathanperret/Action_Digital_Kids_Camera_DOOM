@@ -5,13 +5,13 @@
 
 The firmware's Makefile runs it. music_tables.inc, which holds no game data, is also kept in firmware/port.
 
-The data comes from the shareware DOOM IWAD: the GENMIDI instrument records and the tracks named in TRACKS.
+The data comes from the shareware DOOM IWAD: the GENMIDI instrument records.
 """
 import math, struct, sys
 from pathlib import Path
 
 RATE, ENV_STEP = 16000, 16                    # output rate; samples between envelope updates (1 ms)
-TRACKS = ('D_E1M1', 'D_INTROA')      # the map, and the title tune in its FM arrangement
+TRACKS = ()      # scores to build in: none, they are in the game data (tools/pack_episode.py)
 
 
 def carray(ctype, name, values, per_line=12, fmt='{}'):

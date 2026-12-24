@@ -388,7 +388,7 @@ static struct
 
 /*
  * Changed for this console: the attract loop played demos, and those are
- * recorded in levels from other episodes. The trimmed WAD contains only
+ * recorded in levels from other episodes. The WAD contains only
  * E1M1, so the engine aborted with "W_GetNumForName: E1M5 not found".
  * The sequence now shows the title screen throughout instead.
  * Drop this patch if you flash a full WAD.
