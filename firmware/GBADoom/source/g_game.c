@@ -73,6 +73,7 @@
 #include "i_system.h"
 
 #include "global_data.h"
+#include "plat.h"
 
 #include "gba_functions.h"
 
@@ -248,8 +249,6 @@ void G_BuildTiccmd(ticcmd_t* cmd)
         newweapon = P_WeaponCycleDown(&_g->player);
         side += sidemove[speed]; //Hack cancel strafe.
     }
-    else if ((_g->player.attackdown && !P_CheckAmmo(&_g->player)))
-        newweapon = P_SwitchWeapon(&_g->player);           // phares
     else
     {                                 // phares 02/26/98: Added gamemode checks
         newweapon = wp_nochange;
@@ -376,10 +375,6 @@ static void G_DoLoadLevel (void)
     // by Z_FreeTags() when the previous level ended or player
     // died.
 
-    DECLARE_BLOCK_MEMORY_ALLOC_ZONE(secnodezone);
-    NULL_BLOCK_MEMORY_ALLOC_ZONE(secnodezone);
-
-
     P_SetupLevel (_g->gameepisode, _g->gamemap, 0, _g->gameskill);
 
     _g->gameaction = ga_nothing;
@@ -414,16 +409,11 @@ boolean G_Responder (event_t* ev)
         // Don't pop up menu, if paused in middle
         // of demo playback, or if automap active.
         // Don't suck up keys, which may be cheats
-        if(_g->gamestate == GS_DEMOSCREEN)
+        /* Changed for the JT5295 port: during a demo too, whatever it shows. */
+        if(ev->type == ev_keydown)
         {
-            if(!(_g->automapmode & am_active))
-            {
-                if(ev->type == ev_keydown)
-                {
-                    M_StartControlPanel();
-                    return true;
-                }
-            }
+            M_StartControlPanel();
+            return true;
         }
 
         return false;
@@ -511,7 +501,18 @@ void G_Ticker (void)
             memcpy(cmd, &_g->netcmd, sizeof *cmd);
 
             if (_g->demoplayback)
+            {
                 G_ReadDemoTiccmd (cmd);
+                /* Changed for the JT5295 port: the pauses of a demo. */
+                if ((cmd->buttons & BT_SPECIAL) && (cmd->buttons & BT_SPECIALMASK) == BTS_PAUSE)
+                {
+                    _g->demopaused = !_g->demopaused;
+                    if (_g->demopaused)
+                        S_PauseSound();
+                    else
+                        S_ResumeSound();
+                }
+            }
         }
     }
 
@@ -1152,8 +1153,6 @@ void G_DeferedPlayDemo (const char* name)
     _g->gameaction = ga_playdemo;
 }
 
-static int demolumpnum = -1;
-
 //e6y: Check for overrun
 static boolean CheckForOverrun(const byte *start_p, const byte *current_p, size_t maxsize, size_t size, boolean failonerror)
 {
@@ -1308,7 +1307,8 @@ static const byte* G_ReadDemoHeader(const byte *demo_p, size_t size, boolean fai
         return NULL;
 
     _g->playeringame = *demo_p++;
-    demo_p += MIN_MAXPLAYERS - MAXPLAYERS;
+    /* Changed for the JT5295 port: the demos of Doom 1.9 have 4 players, not Boom's 32. */
+    demo_p += (_g->demover < 200 ? 4 : MIN_MAXPLAYERS) - MAXPLAYERS;
 
 
     if (_g->gameaction != ga_loadgame) { /* killough 12/98: support -loadgame */
@@ -1320,17 +1320,19 @@ static const byte* G_ReadDemoHeader(const byte *demo_p, size_t size, boolean fai
     return demo_p;
 }
 
+/* Changed for the JT5295 port: the demo is a file of the memory card, read at the start (port/demo.c), not a lump. */
 void G_DoPlayDemo(void)
 {
-    char basename[9];
+    _g->demobuffer = plat_demo(&_g->demolength);
+    if (!_g->demobuffer)
+    {
+        _g->gameaction = ga_nothing;
+        return;
+    }
 
-    ExtractFileBase(defdemoname,basename);           // killough
-    basename[8] = 0;
-
-    /* cph - store lump number for unlocking later */
-    demolumpnum = W_GetNumForName(basename);
-    _g->demobuffer = W_CacheLumpNum(demolumpnum);
-    _g->demolength = W_LumpLength(demolumpnum);
+    /* Before the level is made, for the rules that only demos have. */
+    _g->demoplayback = true;
+    _g->demopaused = false;
 
     _g->demo_p = G_ReadDemoHeader(_g->demobuffer, _g->demolength, true);
 
@@ -1364,10 +1366,9 @@ boolean G_CheckDemoStatus (void)
         if (_g->singledemo)
             exit(0);  // killough
 
-        if (demolumpnum != -1)
-        {
-            demolumpnum = -1;
-        }
+        if (_g->demopaused)
+            S_ResumeSound();
+        _g->demopaused = false;
         G_ReloadDefaults();    // killough 3/1/98
         D_AdvanceDemo ();
         return true;

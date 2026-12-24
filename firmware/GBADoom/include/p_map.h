@@ -40,14 +40,15 @@
 #define USERANGE        (64*FRACUNIT)
 #define MELEERANGE      (64*FRACUNIT)
 #define MISSILERANGE    (32*64*FRACUNIT)
-#define LOOKRANGE       (768*FRACUNIT)
 
 // MAXRADIUS is for precalculated sector block boxes the spider demon
 // is larger, but we do not have any moving sectors nearby
 #define MAXRADIUS       (32*FRACUNIT)
 
-// killough 3/15/98: add fourth argument to P_TryMove
-boolean P_TryMove(mobj_t *thing, fixed_t x, fixed_t y, boolean dropoff);
+/* Changed for the JT5295 port: more than Doom's 8, for which there is no check there. */
+#define MAXSPECIALCROSS 20
+
+boolean P_TryMove(mobj_t *thing, fixed_t x, fixed_t y);
 
 // killough 8/9/98: extra argument for telefragging
 boolean P_TeleportMove(mobj_t *thing, fixed_t x, fixed_t y,boolean boss);
@@ -55,19 +56,14 @@ void    P_SlideMove(mobj_t *mo);
 boolean P_CheckSight(mobj_t *t1, mobj_t *t2);
 void    P_UseLines(player_t *player);
 
-// killough 8/2/98: add 'mask' argument to prevent friends autoaiming at others
-fixed_t P_AimLineAttack(mobj_t *t1,angle_t angle,fixed_t distance, uint_64_t mask);
+fixed_t P_AimLineAttack(mobj_t *t1,angle_t angle,fixed_t distance);
 
 void    P_LineAttack(mobj_t *t1, angle_t angle, fixed_t distance,
                      fixed_t slope, int damage );
 void    P_RadiusAttack(mobj_t *spot, mobj_t *source, int damage);
 boolean P_CheckPosition(mobj_t *thing, fixed_t x, fixed_t y);
 
-//jff 3/19/98 P_CheckSector(): new routine to replace P_ChangeSector()
-boolean P_CheckSector(sector_t *sector, boolean crunch);
-void    P_DelSeclist(msecnode_t*);                          // phares 3/16/98
-void    P_CreateSecNodeList(mobj_t*,fixed_t,fixed_t);       // phares 3/14/98
-boolean Check_Sides(mobj_t *, int, int);                    // phares
+boolean P_ChangeSector(sector_t *sector, boolean crunch);
 
 /* cphipps 2004/08/30 */
 void	P_MapStart(void);

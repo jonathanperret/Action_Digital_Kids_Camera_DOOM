@@ -103,13 +103,13 @@ typedef struct
   mobj_t *thinglist;     // list of mobjs in sector
 
 
-  // thinker_t for reversable actions
-  void *floordata;    // jff 2/22/98 make thinkers on
-  void *ceilingdata;  // floors, ceilings, lighting,
+  /* Changed for the JT5295 port: one thinker at a time per sector, as in Doom, for its demos. Boom has one for the
+   * floor and one for the ceiling. */
+  void *specialdata;
 
-  // list of mobjs that are at least partially in the sector
-  // thinglist is a subset of touching_thinglist
-  struct msecnode_s *touching_thinglist;               // phares 3/14/98
+  /* Changed for the JT5295 port: the blocks that the sector covers, as in Doom (P_ChangeSector), in place of Boom's list of
+   * the things that touch it. */
+  short blockbox[4];
 
   const struct line_s **lines;
 
@@ -167,7 +167,8 @@ typedef enum
 //Runtime mutable data for lines.
 typedef struct linedata_s
 {
-    unsigned short validcount;        // if == validcount, already checked
+    /* Changed for the JT5295 port: 32 bits. With 16, the count came round within seconds and a line could pass for one already checked. */
+    unsigned int validcount;          // if == validcount, already checked
     unsigned short r_validcount;      // cph: if == gametic, r_flags already done
 
     short special;
@@ -200,33 +201,6 @@ typedef struct line_s
 #define LN_RVCOUNT(l) (_g->linedata[(l)->lineno].r_validcount)
 #define LN_RFLAGS(l) (_g->linedata[(l)->lineno].r_flags)
 
-
-// phares 3/14/98
-//
-// Sector list node showing all sectors an object appears in.
-//
-// There are two threads that flow through these nodes. The first thread
-// starts at touching_thinglist in a sector_t and flows through the m_snext
-// links to find all mobjs that are entirely or partially in the sector.
-// The second thread starts at touching_sectorlist in an mobj_t and flows
-// through the m_tnext links to find all sectors a thing touches. This is
-// useful when applying friction or push effects to sectors. These effects
-// can be done as thinkers that act upon all objects touching their sectors.
-// As an mobj moves through the world, these nodes are created and
-// destroyed, with the links changed appropriately.
-//
-// For the links, NULL means top or end of list.
-
-typedef struct msecnode_s
-{
-  sector_t          *m_sector; // a sector containing this object
-  struct mobj_s     *m_thing;  // this object
-  struct msecnode_s *m_tprev;  // prev msecnode_t for this thing
-  struct msecnode_s *m_tnext;  // next msecnode_t for this thing
-  struct msecnode_s *m_sprev;  // prev msecnode_t for this sector
-  struct msecnode_s *m_snext;  // next msecnode_t for this sector
-  boolean visited; // killough 4/4/98, 4/7/98: used in search algorithms
-} msecnode_t;
 
 //
 // The LineSeg.

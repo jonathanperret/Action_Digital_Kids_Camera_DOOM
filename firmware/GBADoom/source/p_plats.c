@@ -221,7 +221,7 @@ int EV_DoPlat
 
     plat->type = type;
     plat->sector = sec;
-    plat->sector->floordata = plat; //jff 2/23/98 multiple thinkers
+    plat->sector->specialdata = plat; //jff 2/23/98 multiple thinkers
     plat->thinker.function = T_PlatRaise;
     plat->crush = false;
     plat->tag = line->tag;
@@ -411,7 +411,7 @@ void P_AddActivePlat(plat_t* plat)
 void P_RemoveActivePlat(plat_t* plat)
 {
   platlist_t *list = plat->list;
-  plat->sector->floordata = NULL; //jff 2/23/98 multiple thinkers
+  plat->sector->specialdata = NULL; //jff 2/23/98 multiple thinkers
 
   P_RemoveThinker(&plat->thinker);
 

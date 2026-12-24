@@ -216,21 +216,6 @@ void P_UnsetThingPosition (mobj_t *thing)
       if ((*sprev = snext))  // unlink from sector list
         snext->sprev = sprev;
 
-        // phares 3/14/98
-        //
-        // Save the sector list pointed to by touching_sectorlist.
-        // In P_SetThingPosition, we'll keep any nodes that represent
-        // sectors the Thing still touches. We'll add new ones then, and
-        // delete any nodes for sectors the Thing has vacated. Then we'll
-        // put it back into touching_sectorlist. It's done this way to
-        // avoid a lot of deleting/creating for nodes, when most of the
-        // time you just get back what you deleted anyway.
-        //
-        // If this Thing is being removed entirely, then the calling
-        // routine will clear out the nodes in sector_list.
-
-      _g->sector_list = thing->touching_sectorlist;
-      thing->touching_sectorlist = NULL; //to be restored by P_SetThingPosition
     }
 
   if (!(thing->flags & MF_NOBLOCKMAP))
@@ -277,22 +262,6 @@ void P_SetThingPosition(mobj_t *thing)
       thing->sprev = link;
       *link = thing;
 
-      // phares 3/16/98
-      //
-      // If sector_list isn't NULL, it has a collection of sector
-      // nodes that were just removed from this Thing.
-
-      // Collect the sectors the object will live in by looking at
-      // the existing sector_list and adding new nodes and deleting
-      // obsolete ones.
-
-      // When a node is deleted, its sector links (the links starting
-      // at sector_t->touching_thinglist) are broken. When a node is
-      // added, new sector links are created.
-
-      P_CreateSecNodeList(thing,thing->x,thing->y);
-      thing->touching_sectorlist = _g->sector_list; // Attach to Thing's mobj_t
-      _g->sector_list = NULL; // clear for next time
     }
 
   // link into blockmap
@@ -343,18 +312,10 @@ boolean P_BlockLinesIterator(int x, int y, boolean func(const line_t*))
         return true;
 
     const int offset = _g->blockmap[y*_g->bmapwidth+x];
-    const short* list = _g->blockmaplump+offset;     // original was reading         // phares
+    /* Changed for the JT5295 port: as Doom 1.9, the 0 that begins each list counts as linedef 0, which its demos need. Boom skips it. */
+    const short* list = _g->blockmaplump+offset;
 
-
-    // delmiting 0 as linedef 0     // phares
-
-    // killough 1/31/98: for compatibility we need to use the old method.
-    // Most demos go out of sync, and maybe other problems happen, if we
-    // don't consider linedef 0. For safety this should be qualified.
-
-    list++;     // skip 0 starting delimiter                      // phares
-
-    const int vcount = _g->validcount;
+    const unsigned int vcount = _g->validcount;
 
     for ( ; *list != -1 ; list++)                                   // phares
     {
@@ -395,12 +356,49 @@ boolean P_BlockThingsIterator(int x, int y, boolean func(mobj_t*))
 // INTERCEPT ROUTINES
 //
 
-// Check for limit and double size if necessary -- killough
-static boolean check_intercept(void)
-{
-    size_t offset = _g->intercept_p - _g->intercepts;
+/* Changed for the JT5295 port: the intercepts overrun of Doom 1.9. Its table has 128 places and no check, and a longer list goes over the
+ * variables behind it: those of the opening, the slope of the bullets, the size and origin of the blockmap (after which nothing hits anything any more,
+ * until the next level). Recorded games rely on it, on E1M8 for one. After Chocolate Doom's InterceptsOverrun, which has it from PrBoom+.
+ * GBADoom had 64 places and gave the whole trace up when they were full. */
+#define MAXINTERCEPTS_ORIGINAL 128
 
-    return (offset < MAXINTERCEPTS);
+static void intercepts_overrun(int location, int value)
+{
+    switch (location)
+    {
+    case 12:  _g->lowfloor = value; break;
+    case 16:  _g->openbottom = value; break;
+    case 20:  _g->opentop = value; break;
+    case 24:  _g->openrange = value; break;
+    case 160: _g->bulletslope = value; break;
+    case 220: _g->bmapwidth = value; break;
+    case 228: _g->bmaporgx = value; break;
+    case 232: _g->bmaporgy = value; break;
+    case 240: _g->bmapheight = value; break;
+    /* What else is there has no effect: 32 to 151 the moving platforms and 216, 224, 236 pointers, which Chocolate Doom leaves alone too, and
+     * 176 to 215 the starts of the players, read again with the next level. */
+    }
+}
+
+static void add_intercept(fixed_t frac, boolean isaline, const void *what)
+{
+    intercept_t *in = _g->intercept_p;
+    const int n = in - _g->intercepts;
+
+    if (n >= MAXINTERCEPTS)
+        return;
+
+    in->frac = frac;
+    in->isaline = isaline;
+    in->d.line = what;
+    if (n > MAXINTERCEPTS_ORIGINAL)
+    {
+        const int location = (n - MAXINTERCEPTS_ORIGINAL - 1) * 12;
+        intercepts_overrun(location, frac);
+        intercepts_overrun(location + 4, isaline);
+        intercepts_overrun(location + 8, (int)what);
+    }
+    _g->intercept_p++;
 }
 
 
@@ -444,13 +442,7 @@ boolean PIT_AddLineIntercepts(const line_t *ld)
   if (frac < 0)
     return true;        // behind source
 
-  if(!check_intercept())
-    return false;
-
-  _g->intercept_p->frac = frac;
-  _g->intercept_p->isaline = true;
-  _g->intercept_p->d.line = ld;
-  _g->intercept_p++;
+  add_intercept(frac, true, ld);
 
   return true;  // continue
 }
@@ -500,13 +492,7 @@ boolean PIT_AddThingIntercepts(mobj_t *thing)
   if (frac < 0)
     return true;                // behind source
 
-  if(!check_intercept())
-      return false;
-
-  _g->intercept_p->frac = frac;
-  _g->intercept_p->isaline = false;
-  _g->intercept_p->d.thing = thing;
-  _g->intercept_p++;
+  add_intercept(frac, false, thing);
 
   return true;          // keep going
 }

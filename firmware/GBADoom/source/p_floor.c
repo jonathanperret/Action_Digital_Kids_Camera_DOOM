@@ -74,8 +74,9 @@ result_e T_MovePlane
 {
   boolean       flag;
   fixed_t       lastpos;
-  fixed_t       destheight; //jff 02/04/98 used to keep floors/ceilings
-                            // from moving thru each other
+
+  /* Changed for the JT5295 port: as Doom 1.9, for its demos. In Boom a floor going down is never held up,
+   * a floor does not go through the ceiling, nor a ceiling through the floor, and a crushing floor stops. */
 
   switch(floorOrCeiling)
   {
@@ -89,11 +90,11 @@ result_e T_MovePlane
           {
             lastpos = sector->floorheight;
             sector->floorheight = dest;
-            flag = P_CheckSector(sector,crush); //jff 3/19/98 use faster chk
+            flag = P_ChangeSector(sector,crush);
             if (flag == true)
             {
               sector->floorheight =lastpos;
-              P_CheckSector(sector,crush);      //jff 3/19/98 use faster chk
+              P_ChangeSector(sector,crush);
             }
             return pastdest;
           }
@@ -101,28 +102,27 @@ result_e T_MovePlane
           {
             lastpos = sector->floorheight;
             sector->floorheight -= speed;
-            flag = P_CheckSector(sector,crush); //jff 3/19/98 use faster chk
-      /* cph - make more compatible with original Doom, by
-       *  reintroducing this code. This means floors can't lower
-       *  if objects are stuck in the ceiling */
+            flag = P_ChangeSector(sector,crush);
+            if (flag == true)
+            {
+              sector->floorheight = lastpos;
+              P_ChangeSector(sector,crush);
+              return crushed;
+            }
           }
           break;
 
         case 1:
           // Moving a floor up
-          // jff 02/04/98 keep floor from moving thru ceilings
-          // jff 2/22/98 weaken check to demo_compatibility
-          destheight = (dest<sector->ceilingheight)?
-                          dest : sector->ceilingheight;
-          if (sector->floorheight + speed > destheight)
+          if (sector->floorheight + speed > dest)
           {
             lastpos = sector->floorheight;
-            sector->floorheight = destheight;
-            flag = P_CheckSector(sector,crush); //jff 3/19/98 use faster chk
+            sector->floorheight = dest;
+            flag = P_ChangeSector(sector,crush);
             if (flag == true)
             {
               sector->floorheight = lastpos;
-              P_CheckSector(sector,crush);      //jff 3/19/98 use faster chk
+              P_ChangeSector(sector,crush);
             }
             return pastdest;
           }
@@ -131,12 +131,13 @@ result_e T_MovePlane
             // crushing is possible
             lastpos = sector->floorheight;
             sector->floorheight += speed;
-            flag = P_CheckSector(sector,crush); //jff 3/19/98 use faster chk
+            flag = P_ChangeSector(sector,crush);
             if (flag == true)
             {
-
+              if (crush == true)
+                return crushed;
               sector->floorheight = lastpos;
-              P_CheckSector(sector,crush);      //jff 3/19/98 use faster chk
+              P_ChangeSector(sector,crush);
               return crushed;
             }
           }
@@ -150,20 +151,16 @@ result_e T_MovePlane
       {
         case -1:
           // moving a ceiling down
-          // jff 02/04/98 keep ceiling from moving thru floors
-          // jff 2/22/98 weaken check to demo_compatibility
-          destheight = (dest>sector->floorheight)?
-                          dest : sector->floorheight;
-          if (sector->ceilingheight - speed < destheight)
+          if (sector->ceilingheight - speed < dest)
           {
             lastpos = sector->ceilingheight;
-            sector->ceilingheight = destheight;
-            flag = P_CheckSector(sector,crush); //jff 3/19/98 use faster chk
+            sector->ceilingheight = dest;
+            flag = P_ChangeSector(sector,crush);
 
             if (flag == true)
             {
               sector->ceilingheight = lastpos;
-              P_CheckSector(sector,crush);      //jff 3/19/98 use faster chk
+              P_ChangeSector(sector,crush);
             }
             return pastdest;
           }
@@ -172,14 +169,14 @@ result_e T_MovePlane
             // crushing is possible
             lastpos = sector->ceilingheight;
             sector->ceilingheight -= speed;
-            flag = P_CheckSector(sector,crush); //jff 3/19/98 use faster chk
+            flag = P_ChangeSector(sector,crush);
 
             if (flag == true)
             {
               if (crush == true)
                 return crushed;
               sector->ceilingheight = lastpos;
-              P_CheckSector(sector,crush);      //jff 3/19/98 use faster chk
+              P_ChangeSector(sector,crush);
               return crushed;
             }
           }
@@ -191,11 +188,11 @@ result_e T_MovePlane
           {
             lastpos = sector->ceilingheight;
             sector->ceilingheight = dest;
-            flag = P_CheckSector(sector,crush); //jff 3/19/98 use faster chk
+            flag = P_ChangeSector(sector,crush);
             if (flag == true)
             {
               sector->ceilingheight = lastpos;
-              P_CheckSector(sector,crush);      //jff 3/19/98 use faster chk
+              P_ChangeSector(sector,crush);
             }
             return pastdest;
           }
@@ -203,7 +200,7 @@ result_e T_MovePlane
           {
             lastpos = sector->ceilingheight;
             sector->ceilingheight += speed;
-            flag = P_CheckSector(sector,crush); //jff 3/19/98 use faster chk
+            flag = P_ChangeSector(sector,crush);
           }
           break;
       }
@@ -289,7 +286,7 @@ void T_MoveFloor(floormove_t* floor)
       }
     }
 
-    floor->sector->floordata = NULL; //jff 2/22/98
+    floor->sector->specialdata = NULL; //jff 2/22/98
     P_RemoveThinker(&floor->thinker);//remove this floor from list of movers
 
     // make floor stop sound
@@ -364,8 +361,7 @@ void T_MoveElevator(elevator_t* elevator)
 
   if (res == pastdest)            // if destination height acheived
   {
-    elevator->sector->floordata = NULL;     //jff 2/22/98
-    elevator->sector->ceilingdata = NULL;   //jff 2/22/98
+    elevator->sector->specialdata = NULL;
     P_RemoveThinker(&elevator->thinker);    // remove elevator from actives
 
     // make floor stop sound
@@ -413,7 +409,7 @@ int EV_DoFloor
     floor = Z_Malloc (sizeof(*floor), PU_LEVSPEC, 0);
     memset(floor, 0, sizeof(*floor));
     P_AddThinker (&floor->thinker);
-    sec->floordata = floor; //jff 2/22/98
+    sec->specialdata = floor; //jff 2/22/98
     floor->thinker.function = T_MoveFloor;
     floor->type = floortype;
     floor->crush = false;
@@ -533,9 +529,6 @@ int EV_DoFloor
           int minsize = INT_MAX;
           side_t*     side;
 
-    /* jff 3/13/98 no ovf */
-
-            minsize = 32000<<FRACBITS;
           floor->direction = 1;
           floor->sector = sec;
           floor->speed = FLOORSPEED;
@@ -544,24 +537,16 @@ int EV_DoFloor
             if (twoSided (secnum, i) )
             {
               side = getSide(secnum,i,0);
-              // jff 8/14/98 don't scan texture 0, its not real
-              if (side->bottomtexture > 0)
+              if (side->bottomtexture >= 0)  /* Changed for the JT5295 port: as Doom 1.9 (Boom leaves out texture 0) */
                 if (textureheight[side->bottomtexture] < minsize)
                   minsize = textureheight[side->bottomtexture];
               side = getSide(secnum,i,1);
-              // jff 8/14/98 don't scan texture 0, its not real
-              if (side->bottomtexture > 0)
+              if (side->bottomtexture >= 0)  /* Changed for the JT5295 port: as Doom 1.9 (Boom leaves out texture 0) */
                 if (textureheight[side->bottomtexture] < minsize)
                   minsize = textureheight[side->bottomtexture];
             }
           }
-          {
-            floor->floordestheight =
-              (floor->sector->floorheight>>FRACBITS) + (minsize>>FRACBITS);
-            if (floor->floordestheight>32000)
-              floor->floordestheight = 32000;        //jff 3/13/98 do not
-            floor->floordestheight<<=FRACBITS;       // allow height overflow
-          }
+          floor->floordestheight = floor->sector->floorheight + minsize;
         }
       break;
 
@@ -659,29 +644,13 @@ int EV_DoChange
  * Passed the linedef triggering the stairs and the type of stair rise
  * Returns true if any thinkers are created
  *
- * cph 2001/09/21 - compatibility nightmares again
- * There are three different ways this function has, during its history, stepped
- * through all the stairs to be triggered by the single switch
- * - original Doom used a linear P_FindSectorFromLineTag, but failed to preserve
- * the index of the previous sector found, so instead it would restart its
- * linear search from the last sector of the previous staircase
- * - MBF/PrBoom with comp_stairs fail to emulate this, because their
- * P_FindSectorFromLineTag is a chained hash table implementation. Instead they
- * start following the hash chain from the last sector of the previous
- * staircase, which will (probably) have the wrong tag, so they miss any further
- * stairs
- * - Boom fixed the bug, and MBF/PrBoom without comp_stairs work right
+ * Changed for the JT5295 port: as Doom 1.9, for its demos. The search for the next staircase goes on from the last step of
+ * the one before, and a step that is already moving still counts for the height of the next ones.
  */
-static inline int P_FindSectorFromLineTagWithLowerBound
-(const line_t* l, int start, int min)
-{
-  /* Emulate original Doom's linear lower-bounded P_FindSectorFromLineTag
-   * as needed */
-  do {
-    start = P_FindSectorFromLineTag(l,start);
-  } while (start >= 0 && start <= min);
-  return start;
-}
+
+/* Doom 1.9 does not set the crush field of the steps. What it finds there is neither true nor false (Chocolate Doom's
+ * STAIRS_UNINITIALIZED_CRUSH_FIELD_VALUE): things are hurt, and the step still goes back. */
+#define STAIRS_CRUSH 10
 
 int EV_BuildStairs
 ( const line_t*       line,
@@ -690,14 +659,12 @@ int EV_BuildStairs
   /* cph 2001/09/22 - cleaned up this function to save my sanity. A separate
    * outer loop index makes the logic much cleared, and local variables moved
    * into the inner blocks helps too */
-  int                   ssec = -1;
-  int                   minssec = -1;
+  int                   secnum = -1;
   int                   rtn = 0;
 
   // start a stair at each sector tagged the same as the linedef
-  while ((ssec = P_FindSectorFromLineTagWithLowerBound(line,ssec,minssec)) >= 0)
+  while ((secnum = P_FindSectorFromLineTag(line,secnum)) >= 0)
   {
-   int           secnum = ssec;
    sector_t*     sec = &_g->sectors[secnum];
 
     // don't start a stair if the first step's floor is already moving
@@ -713,7 +680,7 @@ int EV_BuildStairs
     floor = Z_Malloc (sizeof(*floor), PU_LEVSPEC, 0);
     memset(floor, 0, sizeof(*floor));
     P_AddThinker (&floor->thinker);
-    sec->floordata = floor;
+    sec->specialdata = floor;
     floor->thinker.function = T_MoveFloor;
     floor->direction = 1;
     floor->sector = sec;
@@ -726,15 +693,14 @@ int EV_BuildStairs
       case build8:
         speed = FLOORSPEED/4;
         stairsize = 8*FRACUNIT;
-          floor->crush = false; //jff 2/27/98 fix uninitialized crush field
         break;
       case turbo16:
         speed = FLOORSPEED*4;
         stairsize = 16*FRACUNIT;
-          floor->crush = true;  //jff 2/27/98 fix uninitialized crush field
         break;
     }
     floor->speed = speed;
+    floor->crush = STAIRS_CRUSH;
     height = sec->floorheight + stairsize;
     floor->floordestheight = height;
 
@@ -769,11 +735,11 @@ int EV_BuildStairs
         if (tsec->floorpic != texture)
           continue;
 
+        height += stairsize;
+
         // if sector's floor already moving, look for another
         if (P_SectorActive(floor_special,tsec)) //jff 2/22/98
           continue;
-
-        height += stairsize;
 
         sec = tsec;
         secnum = newsecnum;
@@ -783,15 +749,14 @@ int EV_BuildStairs
         memset(floor, 0, sizeof(*floor));
         P_AddThinker (&floor->thinker);
 
-        sec->floordata = floor; //jff 2/22/98
+        sec->specialdata = floor; //jff 2/22/98
         floor->thinker.function = T_MoveFloor;
         floor->direction = 1;
         floor->sector = sec;
         floor->speed = speed;
         floor->floordestheight = height;
         floor->type = buildStair; //jff 3/31/98 do not leave uninited
-        //jff 2/27/98 fix uninitialized crush field
-          floor->crush = type==build8? false : true;
+        floor->crush = STAIRS_CRUSH;
         ok = 1;
         break;
       }
@@ -836,10 +801,7 @@ int EV_DoDonut(const line_t*  line)
     if (!s2) continue;                    // note lowest numbered line around
                                           // pillar must be two-sided
 
-    /* do not start the donut if the pool is already moving
-     * cph - DEMOSYNC - was !compatibility */
-    if (P_SectorActive(floor_special,s2))
-      continue;                           //jff 5/7/98
+    /* Changed for the JT5295 port: Doom 1.9 does not look whether the pool is already moving. */
 
     // find a two sided line around the pool whose other side isn't the pillar
     for (i = 0;i < s2->linecount;i++)
@@ -857,7 +819,7 @@ int EV_DoDonut(const line_t*  line)
       floor = Z_Malloc (sizeof(*floor), PU_LEVSPEC, 0);
       memset(floor, 0, sizeof(*floor));
       P_AddThinker (&floor->thinker);
-      s2->floordata = floor; //jff 2/22/98
+      s2->specialdata = floor; //jff 2/22/98
       floor->thinker.function = T_MoveFloor;
       floor->type = donutRaise;
       floor->crush = false;
@@ -872,7 +834,7 @@ int EV_DoDonut(const line_t*  line)
       floor = Z_Malloc (sizeof(*floor), PU_LEVSPEC, 0);
       memset(floor, 0, sizeof(*floor));
       P_AddThinker (&floor->thinker);
-      s1->floordata = floor; //jff 2/22/98
+      s1->specialdata = floor; //jff 2/22/98
       floor->thinker.function = T_MoveFloor;
       floor->type = lowerFloor;
       floor->crush = false;
@@ -912,7 +874,7 @@ int EV_DoElevator
     sec = &_g->sectors[secnum];
 
     // If either floor or ceiling is already activated, skip it
-    if (sec->floordata || sec->ceilingdata) //jff 2/22/98
+    if (sec->specialdata)
       continue;
 
     // create and initialize new elevator thinker
@@ -920,8 +882,7 @@ int EV_DoElevator
     elevator = Z_Malloc (sizeof(*elevator), PU_LEVSPEC, 0);
     memset(elevator, 0, sizeof(*elevator));
     P_AddThinker (&elevator->thinker);
-    sec->floordata = elevator; //jff 2/22/98
-    sec->ceilingdata = elevator; //jff 2/22/98
+    sec->specialdata = elevator;
     elevator->thinker.function = T_MoveElevator;
     elevator->type = elevtype;
 

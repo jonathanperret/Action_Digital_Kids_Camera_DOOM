@@ -95,6 +95,11 @@ typedef enum
   BT_WEAPONMASK   = (8+16+32+64), // extended to pick up SSG        // phares
   BT_WEAPONSHIFT  = 3,
 
+  /* Changed for the JT5295 port: from Doom, for its demos: the other bits then say something else. */
+  BT_SPECIAL      = 128,
+  BT_SPECIALMASK  = 3,
+  BTS_PAUSE       = 1,
+
 } buttoncode_t;
 
 

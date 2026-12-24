@@ -687,7 +687,6 @@ static void P_KillMobj(mobj_t *source, mobj_t *target)
 void P_DamageMobj(mobj_t *target,mobj_t *inflictor, mobj_t *source, int damage)
 {
   player_t *player;
-  boolean justhit = false;          /* killough 11/98 */
 
   /* killough 8/31/98: allow bouncers to take damage */
   if (!(target->flags & (MF_SHOOTABLE)))
@@ -777,16 +776,11 @@ void P_DamageMobj(mobj_t *target,mobj_t *inflictor, mobj_t *source, int damage)
       return;
     }
 
-      /* If target is a player, set player's target to source,
-       * so that a friend can tell who's hurting a player
-       */
-      if (player)
-  P_SetTarget(&target->target, source);
-
   if (P_Random () < mobjinfo[target->type].painchance &&
       !(target->flags & MF_SKULLFLY))
-  { //killough 11/98: see below
-      justhit = true;
+  {
+    /* Changed for the JT5295 port: the flag first, as Doom; Boom sets it at the end, and not always. */
+    target->flags |= MF_JUSTHIT;    // fight back!
 
     P_SetMobjState(target, mobjinfo[target->type].painstate);
   }
@@ -799,17 +793,7 @@ void P_DamageMobj(mobj_t *target,mobj_t *inflictor, mobj_t *source, int damage)
       (!target->threshold || target->type == MT_VILE))
     {
       /* if not intent on another player, chase after this one
-       *
-       * killough 2/15/98: remember last enemy, to prevent
-       * sleeping early; 2/21/98: Place priority on players
-       * killough 9/9/98: cleaned up, made more consistent:
        */
-
-      if (!target->lastenemy || target->lastenemy->health <= 0 ||
-    (
-     !((target->flags ^ target->lastenemy->flags) & MF_FRIEND) &&
-     target->target != source)) // remember last enemy - killough
-  P_SetTarget(&target->lastenemy, target->target);
 
       P_SetTarget(&target->target, source);       // killough 11/98
       target->threshold = BASETHRESHOLD;
@@ -817,10 +801,4 @@ void P_DamageMobj(mobj_t *target,mobj_t *inflictor, mobj_t *source, int damage)
           && mobjinfo[target->type].seestate != S_NULL)
         P_SetMobjState (target, mobjinfo[target->type].seestate);
     }
-
-  /* killough 11/98: Don't attack a friend, unless hit by that friend.
-   * cph 2006/04/01 - implicitly this is only if mbf_features */
-  if (justhit && (target->target == source || !target->target ||
-      !(target->flags & target->target->flags & MF_FRIEND)))
-    target->flags |= MF_JUSTHIT;    // fight back!
 }

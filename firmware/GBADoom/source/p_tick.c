@@ -38,6 +38,7 @@
 #include "p_map.h"
 
 #include "global_data.h"
+#include "plat.h"
 
 
 //
@@ -185,6 +186,10 @@ void P_Ticker (void)
    * All of this complicated mess is used to preserve demo sync.
    */
 
+  /* Changed for the JT5295 port: the pauses of a demo. */
+  if (_g->demoplayback && _g->demopaused)
+    return;
+
   if (_g->menuactive && !_g->demoplayback && _g->player.viewz != 1)
     return;
 
@@ -199,5 +204,9 @@ void P_Ticker (void)
   P_RespawnSpecials();
   P_MapEnd();
   _g->leveltime++;                       // for par times
+
+#if DOOM_DEMO_TRACE
+  plat_demo_trace();
+#endif
 }
 

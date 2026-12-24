@@ -113,7 +113,7 @@ manual_floor:
     floor = Z_Malloc (sizeof(*floor), PU_LEVSPEC, 0);
     memset(floor, 0, sizeof(*floor));
     P_AddThinker (&floor->thinker);
-    sec->floordata = floor;
+    sec->specialdata = floor;
     floor->thinker.function = T_MoveFloor;
     floor->crush = Crsh;
     floor->direction = Dirn? 1 : -1;
@@ -317,7 +317,7 @@ manual_ceiling:
     ceiling = Z_Malloc (sizeof(*ceiling), PU_LEVSPEC, 0);
     memset(ceiling, 0, sizeof(*ceiling));
     P_AddThinker (&ceiling->thinker);
-    sec->ceilingdata = ceiling; //jff 2/22/98
+    sec->specialdata = ceiling; //jff 2/22/98
     ceiling->thinker.function = T_MoveCeiling;
     ceiling->crush = Crsh;
     ceiling->direction = Dirn? 1 : -1;
@@ -526,7 +526,7 @@ manual_lift:
     P_AddThinker(&plat->thinker);
 
     plat->sector = sec;
-    plat->sector->floordata = plat;
+    plat->sector->specialdata = plat;
     plat->thinker.function = T_PlatRaise;
     plat->crush = false;
     plat->tag = line->tag;
@@ -685,7 +685,7 @@ manual_stair:
     floor = Z_Malloc (sizeof(*floor), PU_LEVSPEC, 0);
     memset(floor, 0, sizeof(*floor));
     P_AddThinker (&floor->thinker);
-    sec->floordata = floor;
+    sec->specialdata = floor;
     floor->thinker.function = T_MoveFloor;
     floor->direction = Dirn? 1 : -1;
     floor->sector = sec;
@@ -773,7 +773,7 @@ manual_stair:
         memset(floor, 0, sizeof(*floor));
         P_AddThinker (&floor->thinker);
 
-        sec->floordata = floor;
+        sec->specialdata = floor;
         floor->thinker.function = T_MoveFloor;
         floor->direction = Dirn? 1 : -1;
         floor->sector = sec;
@@ -856,7 +856,7 @@ manual_crusher:
     ceiling = Z_Malloc (sizeof(*ceiling), PU_LEVSPEC, 0);
     memset(ceiling, 0, sizeof(*ceiling));
     P_AddThinker (&ceiling->thinker);
-    sec->ceilingdata = ceiling; //jff 2/22/98
+    sec->specialdata = ceiling; //jff 2/22/98
     ceiling->thinker.function = T_MoveCeiling;
     ceiling->crush = true;
     ceiling->direction = -1;
@@ -952,7 +952,7 @@ manual_locked:
     door = Z_Malloc (sizeof(*door), PU_LEVSPEC, 0);
     memset(door, 0, sizeof(*door));
     P_AddThinker (&door->thinker);
-    sec->ceilingdata = door; //jff 2/22/98
+    sec->specialdata = door; //jff 2/22/98
 
     door->thinker.function = T_VerticalDoor;
     door->sector = sec;
@@ -1061,7 +1061,7 @@ manual_door:
     door = Z_Malloc (sizeof(*door), PU_LEVSPEC, 0);
     memset(door, 0, sizeof(*door));
     P_AddThinker (&door->thinker);
-    sec->ceilingdata = door; //jff 2/22/98
+    sec->specialdata = door; //jff 2/22/98
 
     door->thinker.function = T_VerticalDoor;
     door->sector = sec;

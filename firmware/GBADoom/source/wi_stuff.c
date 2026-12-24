@@ -856,8 +856,10 @@ void WI_updateStats(void)
     {
       _g->cnt_par = _g->wbs->partime / TICRATE;
 
-      if ((_g->cnt_time >= _g->plrs[0].stime / TICRATE) && (_g->cnt_total_time >= _g->wbs->totaltimes / TICRATE))
+      /* Changed for the JT5295 port: the total time does not hold up the count: Doom 1.9 has no total time */
+      if (_g->cnt_time >= _g->plrs[0].stime / TICRATE)
       {
+        _g->cnt_total_time = _g->wbs->totaltimes / TICRATE;
         S_StartSound(0, sfx_barexp);
         _g->sp_state++;
       }

@@ -47,7 +47,8 @@
 #define PT_ADDTHINGS    2
 #define PT_EARLYOUT     4
 
-#define MAXINTERCEPTS 64
+/* Changed for the JT5295 port: 128 as in Doom, and 61 for its overrun (p_maputl.c). */
+#define MAXINTERCEPTS 189
 
 typedef struct
 {
@@ -71,8 +72,6 @@ typedef struct {
   fixed_t sightzstart, t2x, t2y;   // eye z of looker
   divline_t strace;                // from t1 to t2
   fixed_t topslope, bottomslope;   // slopes to top and bottom of target
-  fixed_t bbox[4];
-  fixed_t maxz,minz;               // cph - z optimisations for 2sided lines
 } los_t;
 
 typedef boolean (*traverser_t)(intercept_t *in);

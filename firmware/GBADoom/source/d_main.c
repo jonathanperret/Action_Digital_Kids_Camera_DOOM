@@ -74,6 +74,7 @@
 
 #include "doom_iwad.h"
 #include "global_data.h"
+#include "plat.h"
 
 void GetFirstMap(int *ep, int *map); // Ty 08/29/98 - add "-warp x" functionality
 static void D_PageDrawer(void);
@@ -112,7 +113,8 @@ void D_PostEvent(event_t *ev)
         return;
 
     M_Responder(ev) ||
-            (_g->gamestate == GS_LEVEL && (
+            /* Changed for the JT5295 port: during a demo, no cheats and no map, but the menu (G_Responder). */
+            (_g->gamestate == GS_LEVEL && !_g->demoplayback && (
                  C_Responder(ev) ||
                  ST_Responder(ev) ||
                  AM_Responder(ev)
@@ -255,6 +257,22 @@ static void D_Display (void)
 
 static void D_DoomLoop(void)
 {
+#if DOOM_DEMO_TRACE
+    /* Changed for the JT5295 port: for tests: the demo once, as fast as it goes, with nothing drawn and no keys (port/demo.c). */
+    _g->advancedemo = false;
+    G_DeferedPlayDemo("");
+    for (;;)
+    {
+        G_Ticker ();
+        _g->gametic++;
+        _g->maketic++;
+        if (_g->advancedemo)
+            plat_demo_end();
+        if (_g->player.mo)
+            S_UpdateSounds(_g->player.mo);
+        plat_poll();
+    }
+#endif
     for (;;)
     {
         // frame syncronous IO operations
@@ -460,6 +478,20 @@ void D_DoAdvanceDemo(void)
     _g->pagetic = TICRATE * 11;         /* killough 11/98: default behavior */
     _g->gamestate = GS_DEMOSCREEN;
 
+
+    /* Changed for the JT5295 port: if there is a demo on the memory card, the title gives way to it. */
+    if (plat_demo(NULL))
+    {
+        if (++_g->demosequence)
+        {
+            _g->demosequence = -1;      /* after it, the title */
+            G_DeferedPlayDemo("");
+            return;
+        }
+        demostates[0][_g->gamemode].func(demostates[0][_g->gamemode].name);
+        _g->pagetic = 3 * TICRATE;
+        return;
+    }
 
     if (!demostates[++_g->demosequence][_g->gamemode].func)
         _g->demosequence = 0;

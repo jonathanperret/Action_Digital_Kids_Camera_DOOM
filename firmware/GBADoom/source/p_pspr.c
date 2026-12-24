@@ -117,9 +117,8 @@ static void P_BringUpWeapon(player_t *player)
   newstate = weaponinfo[player->pendingweapon].upstate;
 
   player->pendingweapon = wp_nochange;
-  // killough 12/98: prevent pistol from starting visibly at bottom of screen:
-  player->psprites[ps_weapon].sy =
-WEAPONBOTTOM+FRACUNIT*2;
+  /* Changed for the JT5295 port: Boom starts 2 lower, and the weapon is up a tic later than in the demos of Doom 1.9. */
+  player->psprites[ps_weapon].sy = WEAPONBOTTOM;
 
   P_SetPsprite(player, ps_weapon, newstate);
 }
@@ -133,70 +132,6 @@ const int weapon_preferences[NUMWEAPONS+1] =
 {
     6, 9, 4, 3, 2, 8, 5, 7, 1,  // !compatibility preferences
 };
-
-// P_SwitchWeapon checks current ammo levels and gives you the
-// most preferred weapon with ammo. It will not pick the currently
-// raised weapon. When called from P_CheckAmmo this won't matter,
-// because the raised weapon has no ammo anyway. When called from
-// G_BuildTiccmd you want to toggle to a different weapon regardless.
-
-int P_SwitchWeapon(player_t *player)
-{
-  const int *prefer = &weapon_preferences[0]; // killough 3/22/98
-  int currentweapon = player->readyweapon;
-  int newweapon = currentweapon;
-  int i = NUMWEAPONS+1;   // killough 5/2/98
-
-  // killough 2/8/98: follow preferences and fix BFG/SSG bugs
-
-  do
-    switch (*prefer++)
-      {
-      case 1:
-        if (!player->powers[pw_strength])      // allow chainsaw override
-          break;
-      case 0:
-        newweapon = wp_fist;
-        break;
-      case 2:
-        if (player->ammo[am_clip])
-          newweapon = wp_pistol;
-        break;
-      case 3:
-        if (player->weaponowned[wp_shotgun] && player->ammo[am_shell])
-          newweapon = wp_shotgun;
-        break;
-      case 4:
-        if (player->weaponowned[wp_chaingun] && player->ammo[am_clip])
-          newweapon = wp_chaingun;
-        break;
-      case 5:
-        if (player->weaponowned[wp_missile] && player->ammo[am_misl])
-          newweapon = wp_missile;
-        break;
-      case 6:
-        if (player->weaponowned[wp_plasma] && player->ammo[am_cell] &&
-            _g->gamemode != shareware)
-          newweapon = wp_plasma;
-        break;
-      case 7:
-        if (player->weaponowned[wp_bfg] && _g->gamemode != shareware &&
-            player->ammo[am_cell] >= (40))
-          newweapon = wp_bfg;
-        break;
-      case 8:
-        if (player->weaponowned[wp_chainsaw])
-          newweapon = wp_chainsaw;
-        break;
-      case 9:
-        if (player->weaponowned[wp_supershotgun] && _g->gamemode == commercial &&
-            player->ammo[am_shell] >= (2))
-          newweapon = wp_supershotgun;
-        break;
-      }
-  while (newweapon==currentweapon && --i);          // killough 5/2/98
-  return newweapon;
-}
 
 // killough 5/2/98: whether consoleplayer prefers weapon w1 over weapon w2.
 int P_WeaponPreferred(int w1, int w2)
@@ -388,8 +323,9 @@ int P_WeaponCycleDown(player_t *player)
 // P_CheckAmmo
 // Returns true if there is enough ammo to shoot.
 // If not, selects the next weapon to use.
-// (only in demo_compatibility mode -- killough 3/22/98)
 //
+/* Changed for the JT5295 port: chooses the next weapon and lowers this one, as Doom 1.9. In Boom it only answers, and G_BuildTiccmd puts the choice
+ * among the player's commands, which a demo of Doom does not have. */
 
 boolean P_CheckAmmo(player_t *player)
 {
@@ -407,6 +343,30 @@ boolean P_CheckAmmo(player_t *player)
 
   if (ammo == am_noammo || player->ammo[ammo] >= count)
     return true;
+
+  // Out of ammo, pick a weapon to change to.
+  // Preferences are set here.
+  if (player->weaponowned[wp_plasma] && player->ammo[am_cell] && _g->gamemode != shareware)
+    player->pendingweapon = wp_plasma;
+  else if (player->weaponowned[wp_supershotgun] && player->ammo[am_shell] > 2 && _g->gamemode == commercial)
+    player->pendingweapon = wp_supershotgun;
+  else if (player->weaponowned[wp_chaingun] && player->ammo[am_clip])
+    player->pendingweapon = wp_chaingun;
+  else if (player->weaponowned[wp_shotgun] && player->ammo[am_shell])
+    player->pendingweapon = wp_shotgun;
+  else if (player->ammo[am_clip])
+    player->pendingweapon = wp_pistol;
+  else if (player->weaponowned[wp_chainsaw])
+    player->pendingweapon = wp_chainsaw;
+  else if (player->weaponowned[wp_missile] && player->ammo[am_misl])
+    player->pendingweapon = wp_missile;
+  else if (player->weaponowned[wp_bfg] && player->ammo[am_cell] > 40 && _g->gamemode != shareware)
+    player->pendingweapon = wp_bfg;
+  else
+    player->pendingweapon = wp_fist;
+
+  // Now set appropriate weapon overlay.
+  P_SetPsprite(player, ps_weapon, weaponinfo[player->readyweapon].downstate);
 
   return false;
 }
@@ -518,15 +478,7 @@ void A_ReFire(player_t *player, pspdef_t *psp)
 
 void A_CheckReload(player_t *player, pspdef_t *psp)
 {
-  if (!P_CheckAmmo(player))
-  {
-    /* cph 2002/08/08 - In old Doom, P_CheckAmmo would start the weapon lowering
-     * immediately. This was lost in Boom when the weapon switching logic was
-     * rewritten. But we must tell Doom that we don't need to complete the
-     * reload frames for the weapon here. G_BuildTiccmd will set ->pendingweapon
-     * for us later on. */
-    P_SetPsprite(player,ps_weapon,weaponinfo[player->readyweapon].downstate);
-  }
+  P_CheckAmmo(player);
 }
 
 //
@@ -634,11 +586,7 @@ void A_Punch(player_t *player, pspdef_t *psp)
   t = P_Random();
   angle += (t - P_Random())<<18;
 
-  /* killough 8/2/98: make autoaiming prefer enemies */
-  if (
-      (slope = P_AimLineAttack(player->mo, angle, MELEERANGE, MF_FRIEND),
-       !_g->linetarget))
-    slope = P_AimLineAttack(player->mo, angle, MELEERANGE, 0);
+  slope = P_AimLineAttack(player->mo, angle, MELEERANGE);
 
   P_LineAttack(player->mo, angle, MELEERANGE, slope, damage);
 
@@ -665,12 +613,8 @@ void A_Saw(player_t *player, pspdef_t *psp)
   int t = P_Random();
   angle += (t - P_Random())<<18;
 
-  /* Use meleerange + 1 so that the puff doesn't skip the flash
-   * killough 8/2/98: make autoaiming prefer enemies */
-  if (
-      (slope = P_AimLineAttack(player->mo, angle, MELEERANGE+1, MF_FRIEND),
-       !_g->linetarget))
-    slope = P_AimLineAttack(player->mo, angle, MELEERANGE+1, 0);
+  /* Use meleerange + 1 so that the puff doesn't skip the flash */
+  slope = P_AimLineAttack(player->mo, angle, MELEERANGE+1);
 
   P_LineAttack(player->mo, angle, MELEERANGE+1, slope, damage);
 
@@ -745,18 +689,11 @@ static void P_BulletSlope(mobj_t *mo)
 {
   angle_t an = mo->angle;    // see which target is to be aimed at
 
-  /* killough 8/2/98: make autoaiming prefer enemies */
-  unsigned int mask = MF_FRIEND;
-
-  do
-    {
-      _g->bulletslope = P_AimLineAttack(mo, an, 16*64*FRACUNIT, mask);
-      if (!_g->linetarget)
-  _g->bulletslope = P_AimLineAttack(mo, an += 1<<26, 16*64*FRACUNIT, mask);
-      if (!_g->linetarget)
-  _g->bulletslope = P_AimLineAttack(mo, an -= 2<<26, 16*64*FRACUNIT, mask);
-    }
-  while (mask && (mask=0, !_g->linetarget));  /* killough 8/2/98 */
+  _g->bulletslope = P_AimLineAttack(mo, an, 16*64*FRACUNIT);
+  if (!_g->linetarget)
+    _g->bulletslope = P_AimLineAttack(mo, an += 1<<26, 16*64*FRACUNIT);
+  if (!_g->linetarget)
+    _g->bulletslope = P_AimLineAttack(mo, an -= 2<<26, 16*64*FRACUNIT);
 }
 
 //
@@ -896,11 +833,7 @@ void A_BFGSpray(mobj_t *mo)
 
       // mo->target is the originator (player) of the missile
 
-      // killough 8/2/98: make autoaiming prefer enemies
-      if (
-         (P_AimLineAttack(mo->target, an, 16*64*FRACUNIT, MF_FRIEND),
-         !_g->linetarget))
-        P_AimLineAttack(mo->target, an, 16*64*FRACUNIT, 0);
+      P_AimLineAttack(mo->target, an, 16*64*FRACUNIT);
 
       if (!_g->linetarget)
         continue;

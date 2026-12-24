@@ -310,14 +310,14 @@ inline fixed_t CONSTFUNC FixedMul(fixed_t a, fixed_t b)
 
 // killough 5/3/98: reformatted
 
+/* Changed for the JT5295 port: an exact division, as in Doom. This one went through a table of reciprocals, and was off by a little:
+ * the angles of the monsters' shots come from here, so no demo could stay in step. The hardware divides in about 16 cycles. */
 static CONSTFUNC int SlopeDiv(unsigned num, unsigned den)
 {
-    den = den >> 8;
-
-    if (den == 0)
+    if (den < 512)
         return SLOPERANGE;
 
-    const unsigned int ans = FixedApproxDiv(num << 3, den) >> FRACBITS;
+    const unsigned int ans = (num << 3) / (den >> 8);
 
     return (ans <= SLOPERANGE) ? ans : SLOPERANGE;
 }
@@ -3005,7 +3005,8 @@ static int P_DivlineSide(fixed_t x, fixed_t y, const divline_t *node)
   fixed_t left, right;
   return
     !node->dx ? x == node->x ? 2 : x <= node->x ? node->dy > 0 : node->dy < 0 :
-    !node->dy ? (y) == node->y ? 2 : y <= node->y ? node->dx < 0 : node->dx > 0 :
+    /* Changed for the JT5295 port: x and not y is what Doom 1.9 compares here. An error, but its demos need it. */
+    !node->dy ? x == node->y ? 2 : y <= node->y ? node->dx < 0 : node->dx > 0 :
     (right = ((y - node->y) >> FRACBITS) * (node->dx >> FRACBITS)) <
     (left  = ((x - node->x) >> FRACBITS) * (node->dy >> FRACBITS)) ? 0 :
     right == left ? 2 : 1;
@@ -3038,39 +3039,12 @@ static boolean P_CrossSubsector(int num)
 
         _g->linedata[linenum].validcount = _g->validcount;
 
-        if (line->bbox[BOXLEFT] > _g->los.bbox[BOXRIGHT ] ||
-                line->bbox[BOXRIGHT] < _g->los.bbox[BOXLEFT  ] ||
-                line->bbox[BOXBOTTOM] > _g->los.bbox[BOXTOP   ] ||
-                line->bbox[BOXTOP]    < _g->los.bbox[BOXBOTTOM])
-            continue;
-
-        // cph - do what we can before forced to check intersection
-        if (line->flags & ML_TWOSIDED)
-        {
-
-            // no wall to block sight with?
-            if ((front = SG_FRONTSECTOR(seg))->floorheight == (back = SG_BACKSECTOR(seg))->floorheight && front->ceilingheight == back->ceilingheight)
-                continue;
-
-            // possible occluder
-            // because of ceiling height differences
-            opentop = front->ceilingheight < back->ceilingheight ?
-                        front->ceilingheight : back->ceilingheight ;
-
-            // because of floor height differences
-            openbottom = front->floorheight > back->floorheight ?
-                        front->floorheight : back->floorheight ;
-
-            // cph - reject if does not intrude in the z-space of the possible LOS
-            if ((opentop >= _g->los.maxz) && (openbottom <= _g->los.minz))
-                continue;
-        }
+        /* Changed for the JT5295 port: the tests of Doom 1.9, in its order. PrBoom first rejects by bounding box, which does not always
+         * give the same answer. */
 
         // Forget this line if it doesn't cross the line of sight
-        const vertex_t *v1,*v2;
-
-        v1 = &line->v1;
-        v2 = &line->v2;
+        const vertex_t *v1 = &line->v1;
+        const vertex_t *v2 = &line->v2;
 
         if (P_DivlineSide(v1->x, v1->y, &_g->los.strace) == P_DivlineSide(v2->x, v2->y, &_g->los.strace))
             continue;
@@ -3082,11 +3056,25 @@ static boolean P_CrossSubsector(int num)
         if (P_DivlineSide(_g->los.strace.x, _g->los.strace.y, &divl) == P_DivlineSide(_g->los.t2x, _g->los.t2y, &divl))
             continue;
 
+        // stop because it is not two sided anyway
+        if (!(line->flags & ML_TWOSIDED) || line->sidenum[1] == NO_INDEX)
+            return false;
 
-        // cph - if bottom >= top or top < minz or bottom > maxz then it must be
-        // solid wrt this LOS
-        if (!(line->flags & ML_TWOSIDED) || (openbottom >= opentop) ||
-                (opentop < _g->los.minz) || (openbottom > _g->los.maxz))
+        // no wall to block sight with?
+        if ((front = SG_FRONTSECTOR(seg))->floorheight == (back = SG_BACKSECTOR(seg))->floorheight && front->ceilingheight == back->ceilingheight)
+            continue;
+
+        // possible occluder
+        // because of ceiling height differences
+        opentop = front->ceilingheight < back->ceilingheight ?
+                    front->ceilingheight : back->ceilingheight ;
+
+        // because of floor height differences
+        openbottom = front->floorheight > back->floorheight ?
+                    front->floorheight : back->floorheight ;
+
+        // quick test for totally closed doors
+        if (openbottom >= opentop)
             return false;
 
         // crosses a two sided line
@@ -3296,11 +3284,20 @@ void P_RunThinkers (void)
 
     while(th != th_end)
     {
-        thinker_t* th_next = th->next;
-        if(th->function)
-            th->function(th);
+        /* Changed for the JT5295 port: "next" is read after the call, as in Doom (its demos need it): what the last thinker adds
+         * thinks in the same tic. GBADoom read it before the call for all thinkers. */
+        const think_t function = th->function;
+        if (function == P_RemoveThinkerDelayed || function == P_RemoveThingDelayed)
+        {
+            thinker_t* th_next = th->next;      // the call frees the thinker
+            function(th);
+            th = th_next;
+            continue;
+        }
+        if(function)
+            function(th);
 
-        th = th_next;
+        th = th->next;
     }
 }
 
