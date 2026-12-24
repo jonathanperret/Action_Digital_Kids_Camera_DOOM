@@ -27,6 +27,9 @@ void plat_display_clear(void);
 void plat_status(const char *line1, const char *line2, const char *line3, int error);
 void plat_progress(unsigned percent);
 
+/* POWER held for `held` ms on its way to BOARD_POWER_OFF_MS: a gauge over the frames sent from now on; 0: none. */
+void plat_power_gauge(uint32_t held);
+
 /* Input: virtual keys, KEYD_A + i, see i_system_jt5295.c. */
 void plat_input_init(void);
 

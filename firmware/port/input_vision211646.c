@@ -14,7 +14,7 @@
  *   PRINT            use / open doors (A)                value - (LEFT); M and BACK cannot do value +, so SHUTTER enters instead
  *   POWER, tap       next weapon (A+R)                   -
  *   POWER, hold 0.65 s  menu (START)
- *   POWER, hold 3 s     back to the memory card launcher if it started DOOM, or else power off (once the key is released)
+ *   POWER, hold 3 s     back to the memory card launcher if it started DOOM, or else power off (once the key is released); a gauge shows it coming from the menu on
  *
  * The meaning of each key is decided when it goes down and kept until it is released, so a key that closes the menu does not turn
  * into a turn the moment the menu is gone.
@@ -111,6 +111,7 @@ void I_ProcessKeyEvents(void)
             power_state = 2;
             pulse_keys = KBIT(KEYD_START); pulse_until = now + 120u;
         }
+        if (power_state == 2) plat_power_gauge(held);
         if (power_state == 2 && held >= BOARD_POWER_OFF_MS) {
             launcher_return();
             printf("power off requested\n");
@@ -121,6 +122,7 @@ void I_ProcessKeyEvents(void)
             pulse_keys = KBIT(KEYD_A) | KBIT(KEYD_R); pulse_until = now + 120u;     /* next weapon */
         }
         power_state = 0;
+        plat_power_gauge(0);
         const unsigned m = menu_keys, g = s & ~menu_keys;
         if (s & K_UP)      keys |= KBIT(KEYD_UP);
         if (s & K_DOWN)    keys |= KBIT(KEYD_DOWN);

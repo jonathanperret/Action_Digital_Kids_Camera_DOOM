@@ -63,9 +63,42 @@ void plat_display_clear(void)
     }
 }
 
+/* The gauge of vision-print-cam's own programs (rust-sdk/apx/src/hold.rs), at the same place: white on dark, the POWER key's symbol and a bar.
+ * The engine draws every frame whole, so there is nothing to put back. */
+#ifdef BOARD_POWER_OFF_MS
+static uint32_t gauge_ms;
+void plat_power_gauge(uint32_t held) { gauge_ms = held; }
+
+static void draw_gauge(void)
+{
+    enum { W = 144, H = 32, X = ((BOARD_LCD_WIDTH - W) / 2) & ~1, Y = ((ROWS - H) / 2) & ~1, ICON = 21, BAR_X = 36, BAR_W = 96, BAR_Y = 11, BAR_H = 10 };
+    static const uint64_t icon[ICON] = {        /* two bits a pixel, the left one lowest: how light it is */
+        0x0001afe9000ull, 0x000bffff800ull, 0x007ffffff40ull, 0x01fff8bffd0ull, 0x03fff8bfff0ull, 0x0bfff8bfff8ull, 0x1ff5f8bd7fdull,
+        0x2fe0b8b82feull, 0x2fd2f8be1feull, 0x3fc3f8bf0ffull, 0x3f87f8bf4bfull, 0x3f87ffff4bfull, 0x2fc3ffff0feull, 0x2fd2fffe1feull,
+        0x1fe0bff82fdull, 0x0bf41a907f8ull, 0x03fe0002ff0ull, 0x01ffe56ffd0ull, 0x007ffffff40ull, 0x000bffff800ull, 0x0001afe9000ull,
+    };
+    const unsigned full = (gauge_ms < BOARD_POWER_OFF_MS ? gauge_ms : BOARD_POWER_OFF_MS) * BAR_W / BOARD_POWER_OFF_MS;
+    for (unsigned r = 0; r < H; r++) {
+        uint8_t *p = plane_y[cur] + (Y + r) * PITCH + X;
+        memset(p, r == 0 || r == H - 1 ? 240 : 24, W);
+        p[0] = p[W - 1] = 240;
+        if (r >= BAR_Y && r < BAR_Y + BAR_H) {
+            memset(p + BAR_X, 80, BAR_W);
+            memset(p + BAR_X, 240, full);
+        }
+        if (r >= 5 && r < 5 + ICON)
+            for (unsigned c = 0; c < ICON; c++) p[8 + c] = 24 + 72 * (icon[r - 5] >> (2 * c) & 3);
+    }
+    for (unsigned r = Y / 2; r < (Y + H) / 2; r++) memset(plane_vu[cur] + r * PITCH + X, 128, W);
+}
+#endif
+
 /* Queue the current plane set and switch to the other one. Waits (polling) while the previous DMA is still running. */
 int plat_present(void)
 {
+#ifdef BOARD_POWER_OFF_MS
+    if (gauge_ms) draw_gauge();
+#endif
     uint32_t t0 = apx_ticks();
     while (apx_display_blit_nv21(0, 0, BOARD_LCD_WIDTH, BOARD_LCD_HEIGHT, plane_y[cur], plane_vu[cur], PITCH) != 0) {
         plat_poll();
