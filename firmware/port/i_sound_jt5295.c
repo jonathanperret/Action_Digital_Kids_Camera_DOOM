@@ -4,11 +4,11 @@
  * This replaces GBADoom's i_audio.c, which is entirely inside #ifdef GBA and calls Maxmod. The mixer is the classic
  * DOOM one: eight channels, nearest-neighbour resampling, summed into signed 16-bit mono.
  *
- * Output: the SDK's gapless DAC streaming (apx_audio_stream_*, sdk/src/audio.c). Two blocks of MIX_BLOCK samples are
- * kept in flight: one playing, one queued. plat_audio_poll() is called from plat_poll() (about every millisecond while the
+ * Output: the platform library's gapless DAC streaming (platform_speaker_*). Two blocks of MIX_BLOCK samples are
+ * kept in flight: one playing, one queued. plat_audio_poll() is called by the library's service, so from plat_poll() (about every millisecond while the
  * engine is in its tic loop, and once per frame otherwise) and refills whichever block just finished. A block lasts
  * MIX_BLOCK / 16000 s = 64 ms, which is also the longest the engine may go without polling before the DAC runs dry
- * (it then restarts by itself and the SDK counts an underrun; the stats line prints it).
+ * (it is then started again, and that is counted; the stats line prints it).
  *
  * Sample data is not copied: DOOM's DS* lumps are read straight out of the WAD in RAM. The trimmed WAD has the sounds
  * resampled to 8 kHz (tools/wad_trim.py), mixed here at 16 kHz.
@@ -17,7 +17,7 @@
 #include <string.h>
 #include <stdio.h>
 
-#include <appotech/audio.h>
+#include <platform.h>
 
 #include "doomtype.h"
 #include "sounds.h"
@@ -34,7 +34,7 @@ const int snd_samplerate = 16000;
 #define MIX_RATE       16000u
 #define MIX_BLOCK      1024u                       /* samples per DMA block: 64 ms */
 #define NUM_CHANNELS   MAX_CHANNELS
-#define OUTPUT_VOLUME  70u                         /* SDK speaker volume, percent */
+#define OUTPUT_VOLUME  70u                         /* speaker volume, percent */
 
 typedef struct {
     const uint8_t *data;      /* unsigned 8-bit PCM inside the WAD */
@@ -51,10 +51,6 @@ static int16_t  mixbuf[2][MIX_BLOCK] DOOM_BUFFER;
 static unsigned next_block;
 static int      lump_cache[NUMSFX];
 static int32_t  musbuf[MIX_BLOCK] DOOM_BUFFER;   /* the music of one block, summed with the effects in mix_block() */
-
-#if DOOM_STATS
-uint32_t audio_blocks_mixed;
-#endif
 
 /* A DOOM sound lump: 8-byte header, then unsigned 8-bit PCM.
  *   +0 u16 format (3)   +2 u16 sample rate   +4 u32 sample count */
@@ -135,33 +131,24 @@ static void mix_block(int16_t *dst)
     }
 }
 
-static unsigned audio_suspended;
+static unsigned underruns, started;
+unsigned plat_audio_underruns(void) { return underruns; }
 
-/* A blocking job (the thermal printer) wants the DAC quiet: stop the stream, and keep plat_audio_poll() from restarting it. */
-void plat_audio_suspend(int suspend)
+static void plat_audio_poll(void)
 {
-    audio_suspended = suspend != 0;
-    if (suspend && sound_ready) apx_audio_stop();
-}
-
-void plat_audio_poll(void)
-{
-    if (!sound_ready || audio_suspended) return;
-
-    if (!apx_audio_stream_active()) {
+    if (!platform_speaker_playing()) {
         /* start, or restart after the DAC ran dry */
         mix_block(mixbuf[0]);
-        if (apx_audio_stream_start(mixbuf[0], sizeof mixbuf[0], MIX_RATE) == 0) next_block = 1;
+        if (platform_speaker_play(mixbuf[0], MIX_BLOCK, MIX_RATE)) {
+            next_block = 1;
+            underruns += started;
+            started = 1;
+        }
         return;
     }
-    if (apx_audio_stream_ready()) {
+    if (platform_speaker_ready()) {
         mix_block(mixbuf[next_block]);
-        if (apx_audio_stream_queue(mixbuf[next_block], sizeof mixbuf[next_block]) == 0) {
-            next_block ^= 1u;
-#if DOOM_STATS
-            audio_blocks_mixed++;
-#endif
-        }
+        if (platform_speaker_queue(mixbuf[next_block], MIX_BLOCK)) next_block ^= 1u;
     }
 }
 
@@ -169,11 +156,11 @@ void I_InitSound(void)
 {
     for (unsigned i = 0; i < NUM_CHANNELS; i++) chans[i].active = 0;
     for (unsigned i = 0; i < NUMSFX; i++) lump_cache[i] = -2;
-    const int e = apx_audio_init();
-    if (e) { lprintf(LO_INFO, "I_InitSound: audio init failed (%d), sound off", e); return; }
-    apx_audio_volume(OUTPUT_VOLUME);
+    if (!platform_speaker_start()) { lprintf(LO_INFO, "I_InitSound: audio init failed, sound off"); return; }
+    platform_speaker_volume(OUTPUT_VOLUME);
     mus_init(genmidi_instruments);
     sound_ready = 1;
+    platform_on_service(plat_audio_poll);
     lprintf(LO_INFO, "I_InitSound: DAC ready, %u Hz mono", MIX_RATE);
 }
 

@@ -1,4 +1,4 @@
-/* Minimal streaming DEFLATE (RFC 1951) decoder for the WAD stored compressed in SPI flash. */
+/* Minimal streaming DEFLATE (RFC 1951) decoder for the WAD, which the program holds compressed. */
 #ifndef INFLATE_H
 #define INFLATE_H
 #include <stddef.h>

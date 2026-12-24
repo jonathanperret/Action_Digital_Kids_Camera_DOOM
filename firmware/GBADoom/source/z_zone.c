@@ -85,8 +85,7 @@ void Z_Init (void)
     unsigned int heapSize = maxHeapSize;
 
 #ifdef __APPOTECH_JT5295__
-    /* Changed for the JT5295 port: the zone is a static buffer in the codec-RAM bank (port/plat.h, linker/doom.ld) so it
-     * does not compete with the SDK's 12 KiB heap. */
+    /* Changed for the JT5295 port: the zone is a static buffer, apart from the C library's heap. */
     extern unsigned char doom_zone_storage[];
     mainzone = (memzone_t *)doom_zone_storage;
 #else

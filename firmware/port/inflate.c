@@ -1,6 +1,6 @@
 /*
  * inflate.c - small DEFLATE decoder (canonical Huffman decoding bit by bit, in the style of tinf). Reads its input in
- * chunks through a callback so the compressed WAD never has to sit in RAM next to the inflated one.
+ * chunks through a callback, which keeps the camera served meanwhile.
  */
 #include "inflate.h"
 

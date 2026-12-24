@@ -20,19 +20,12 @@
  * into a turn the moment the menu is gone.
  */
 #include <stdint.h>
-#include <stdio.h>
 
-#include <appotech/adc.h>
-#include <appotech/buttons.h>
-#include <appotech/power.h>
-#include <appotech/soc.h>
-
-#include "board.h"
+#include <platform.h>
 
 #include "doomdef.h"
 #include "global_data.h"
 #include "ladder_vision211646.h"
-#include "launcher.h"
 #include "plat.h"
 #include "plat_input.h"
 
@@ -55,34 +48,19 @@ void plat_input_init(void)
     pulse_until = 0;
     pulse_keys = 0;
     ladder = (struct ladder){0};
-    last_burst = apx_ticks();
+    last_burst = platform_ticks();
     menu_keys = last_keys = 0;
     power_in_menu = 0;
 }
 
-/* One reading of the ladder, about 0.1 ms; -1 if it did not end. The SDK's own reading, if one is under way, is ended first. */
-static int read_ladder(void)
-{
-    const uint32_t start = apx_ticks();
-    uint16_t value;
-    int r;
-    while ((r = apx_adc_begin(APX_ADC_BUTTONS, APX_BUTTON_ADC_CHANNEL)) > 0) {
-        if (apx_ticks() - start > 16u) return -1;
-        apx_buttons_poll();
-    }
-    if (r < 0) return -1;
-    while ((r = apx_adc_result(APX_ADC_BUTTONS, &value)) == 0) { }      /* gives up by itself after 5 ms */
-    return r > 0 ? value : -1;
-}
-
-/* The keys down. This is called about once per frame, too seldom for the SDK's one reading at a time: it takes a burst instead. */
+/* The keys down. This is called about once per frame, too seldom for one reading at a time: it takes a burst instead. */
 static unsigned read_keys(void)
 {
-    if (apx_ticks() - last_burst < 328u) return ladder.keys;            /* 10 ms */
-    last_burst = apx_ticks();
+    if (platform_ticks() - last_burst < 328u) return ladder.keys;            /* 10 ms */
+    last_burst = platform_ticks();
     uint32_t sum = 0, low = 0xffffu, high = 0;
     for (unsigned i = 0; i < LADDER_BURST; i++) {
-        const int v = read_ladder();
+        const int v = platform_ladder();
         if (v < 0) return ladder.keys;
         sum += (uint32_t)v;
         if ((uint32_t)v < low) low = (uint32_t)v;
@@ -112,9 +90,7 @@ void I_ProcessKeyEvents(void)
             pulse_keys = KBIT(KEYD_START); pulse_until = now + 120u;
         }
         if (power_state == 2 && held >= BOARD_POWER_OFF_MS) {
-            launcher_return();
-            printf("power off requested\n");
-            (void)apx_power_off();          /* waits for the key to be released, then cuts the power */
+            platform_exit();        /* waits for the key to be released */
         }
     } else {
         if (power_state == 1 && power_armed && now - power_down_ms < BOARD_POWER_TAP_MS && !power_in_menu) {
@@ -139,6 +115,5 @@ void I_ProcessKeyEvents(void)
         else keys |= pulse_keys;
     }
 
-    keys |= plat_host_keys();
     plat_post_keys(keys);
 }

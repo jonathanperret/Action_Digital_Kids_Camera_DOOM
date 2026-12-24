@@ -1,30 +1,23 @@
 /*
- * i_system_jt5295.c - GBADoom's platform layer for the Action kids cameras (Vision and Silvergear).
+ * i_system_jt5295.c - GBADoom's platform layer for the Vision Print Camera 211646.
  *
  * GBADoom keeps everything hardware dependent behind the *_e32 functions declared in i_system_e32.h. They are
- * implemented here, on top of the polled SDK in sdk/.
+ * implemented here, on top of platform.h.
  *
  * Frame format: the engine renders 8-bit palette indices into an array of unsigned short, two identical indices per
  * word, so the 120-word-wide buffer is a 240x160 image. The display is fed NV21 planes (luma + interleaved V,U at half
  * resolution) which suits this engine well: pixels come in identical pairs, so one palette lookup gives the chroma
  * of a whole 2-pixel group and one halfword store writes two luma bytes.
  *
- *   Action Vision: the panel is 220x176 landscape, so 10 pixels are cropped on each side and 8 black rows are left above and
- *                  below; the image is drawn 1:1.
- *   Silvergear:    the panel is 320x240 landscape. The 120 distinct columns are scaled to 320 pixels (8 out per 3 in) and the
- *                  160 rows to 216 (27 per 20), centred with black bars above and below (BOARD_SCALE_8_3).
+ * The panel is 320x240 landscape. The 120 distinct columns are scaled to 320 pixels (8 out per 3 in) and the 160 rows to 216 (27 per 20),
+ * centred with black bars above and below.
  */
 #include <stdint.h>
 #include <string.h>
 #include <stdarg.h>
 #include <stdio.h>
 
-#include <appotech/soc.h>
-#include <appotech/debug.h>
-#include <appotech/buttons.h>
-#include <appotech/display.h>
-#include <appotech/power.h>
-#include <appotech/audio.h>
+#include <platform.h>
 
 #include "doomtype.h"
 #include "doomdef.h"
@@ -34,12 +27,9 @@
 
 #include "plat.h"
 #include "plat_input.h"
-#include "plat_print.h"
 #include "plat_video.h"
 
 #define SRC_WORDS   120u                       /* SCREENWIDTH: words per source row */
-#define CROP_WORDS  (BOARD_CROP_X / 2u)        /* words cropped on each side */
-#define OUT_WORDS   (SRC_WORDS - 2u * CROP_WORDS)
 
 /* ------------------------------------------------------------------ framebuffer handed to the engine */
 
@@ -86,8 +76,7 @@ void I_SetPallete_e32(const byte *pallete)
 static uint32_t stat_frames, stat_t0, stat_tics;
 #endif
 
-#if BOARD_SCALE_8_3
-/* Silvergear: 120 source words -> 320 output pixels. Output pixel x shows source word floor(x * 3 / 8), i.e. every group of 3 words
+/* 120 source words -> 320 output pixels. Output pixel x shows source word floor(x * 3 / 8), i.e. every group of 3 words
  * (w0 w1 w2) becomes the 8 pixels  w0 w0 w0 w1 | w1 w1 w2 w2  = 4 luma halfwords  [w0 w0] [w0 w1] [w1 w1] [w2 w2]  and 4 chroma
  * halfwords  vu(w0) vu(w0) vu(w1) vu(w2)  (one V,U pair per 2 output pixels, taken from the left pixel). */
 #define SCALE_GROUPS (BOARD_LCD_WIDTH / 8u)
@@ -138,7 +127,6 @@ static void convert_scaled(const uint16_t *src, unsigned width, uint8_t *py, uin
         prev = sy;
     }
 }
-#endif
 
 void I_FinishUpdate_e32(const byte *srcBuffer, const byte *pallete, const unsigned int width, const unsigned int height)
 {
@@ -146,37 +134,10 @@ void I_FinishUpdate_e32(const byte *srcBuffer, const byte *pallete, const unsign
     if (pallete && pallete != lut_source) I_SetPallete_e32(pallete);
 
     const uint16_t *src = (const uint16_t *)srcBuffer;
-    uint8_t *py = plat_plane_y();
-    uint8_t *pvu = plat_plane_vu();
-
-#if BOARD_SCALE_8_3
+    uint8_t *py, *pvu;
+    plat_planes(&py, &pvu);
     (void)height;
     convert_scaled(src, width, py, pvu);
-#else
-    for (unsigned y = 0; y < height; y++) {
-        const uint16_t *s = src + y * width + CROP_WORDS;
-        uint16_t *dy = (uint16_t *)(py + (y + BOARD_ORIGIN_Y) * BOARD_NV21_PITCH);
-        if (!(y & 1u)) {
-            uint16_t *dc = (uint16_t *)(pvu + ((y + BOARD_ORIGIN_Y) >> 1) * BOARD_NV21_PITCH);
-            for (unsigned x = 0; x < OUT_WORDS; x++) {
-                const unsigned idx = s[x] & 0xffu;
-                dy[x] = lut_y2[idx];
-                dc[x] = lut_vu[idx];
-            }
-        } else {
-            for (unsigned x = 0; x < OUT_WORDS; x++)
-                dy[x] = lut_y2[s[x] & 0xffu];
-        }
-    }
-#endif
-#if BOARD_HAS_PRINTER
-    /* A requested print runs here, on the finished frame. It leaves a message box in the planes: convert the frame again over it. */
-    if (plat_print_service(src, width, lut_y2)) {
-#if BOARD_SCALE_8_3
-        convert_scaled(src, width, py, pvu);
-#endif
-    }
-#endif
     plat_present();
 
 #if DOOM_STATS
@@ -185,7 +146,7 @@ void I_FinishUpdate_e32(const byte *srcBuffer, const byte *pallete, const unsign
     if (now - stat_t0 >= 5000u) {
         printf("stats: %u frames in %u ms (%u fps*10), %u tics, audio underruns %u\n", (unsigned)stat_frames,
                (unsigned)(now - stat_t0), (unsigned)(stat_frames * 10000u / (now - stat_t0)), (unsigned)stat_tics,
-               (unsigned)apx_audio_stream_underruns());
+               plat_audio_underruns());
         stat_frames = 0; stat_t0 = now;
     }
 #endif
@@ -193,18 +154,14 @@ void I_FinishUpdate_e32(const byte *srcBuffer, const byte *pallete, const unsign
 
 /* ------------------------------------------------------------------ time: 35 tics per second from the 32.768 kHz counter */
 
-static volatile unsigned time_resync;
-void plat_time_resync(void) { time_resync = 1; }
-
 int I_GetTime_e32(void)
 {
     static uint32_t last, acc;
     static int tics;
     static uint32_t last_poll;
 
-    const uint32_t now = apx_ticks();
-    if (time_resync) { time_resync = 0; last = now; acc = 0; }      /* skip the time a blocking job (printing) took */
-    /* Poll the SDK about once a millisecond: USB, buttons (20 ms debounce, wants a poll at least every 5 ms), display DMA. */
+    const uint32_t now = platform_ticks();
+    /* Poll about once a millisecond: USB, display DMA, sound. */
     if (now - last_poll >= 33u) { last_poll = now; plat_poll(); }
 
     acc += (now - last) * 35u;        /* ticks * 35; one tic = 32768 */
@@ -218,24 +175,10 @@ int I_GetTime_e32(void)
 
 /* ------------------------------------------------------------------ input
  *
- * The key mapping is per board (input_action.c, input_silvergear.c): they build a mask of GBADoom's virtual keys and pass it to
+ * The key mapping (input_vision211646.c) builds a mask of GBADoom's virtual keys and passes it to
  * plat_post_keys(), which posts the events for what changed since the previous call.
  */
 static uint16_t keys_prev;
-
-/* Development hook: tools/keys.py writes a bit mask (bit 0 = KEYD_A ... bit 9 = KEYD_SELECT) and the magic word, which makes the
- * game drivable from the host (menus, level start, movement) without touching the camera. Compiled in with DOOM_STATS. */
-#if DOOM_STATS
-volatile uint32_t doom_host_keys_magic;
-volatile uint32_t doom_host_keys;
-#define HOST_KEYS_MAGIC 0x5359454bu    /* "KEYS" */
-uint16_t plat_host_keys(void)
-{
-    return doom_host_keys_magic == HOST_KEYS_MAGIC ? (uint16_t)(doom_host_keys & 0x3ffu) : 0;
-}
-#else
-uint16_t plat_host_keys(void) { return 0; }
-#endif
 
 void plat_keys_reset(void) { keys_prev = 0; }
 
@@ -281,15 +224,8 @@ void I_Quit_e32(void)
     for (;;) plat_poll();
 }
 
-/* Restart after the last map of the (single map) WAD; the SDK's graceful reboot restarts the image. */
-void I_Reboot_console(void)
-{
-#if BOARD_RAM_ONLY
-    return;                    /* a reboot would leave the RAM image for the stock firmware: g_game.c restarts the map instead */
-#endif
-    (void)apx_reboot();
-    for (;;) plat_poll();
-}
+/* After the last map of the (single map) WAD g_game.c calls this, then starts the map again: a reboot would end in the camera's own firmware. */
+void I_Reboot_console(void) { }
 
 /* ------------------------------------------------------------------ zone memory (GBADoom/source/z_zone.c) */
 unsigned char doom_zone_storage[256 * 1024] DOOM_BUFFER;

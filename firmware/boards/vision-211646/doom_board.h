@@ -1,7 +1,6 @@
 /*
- * Everything specific to the Vision Print Camera 211646 (Action article 3222538, AppoTech JT5295) that the DOOM port needs on top of
- * the SDK's sdk/boards/vision-211646/board.h. Same panel geometry as the Silvergear (240x320 native, landscape 320x240), so the same
- * scaled frame path; the printer is not driven.
+ * Everything specific to the Vision Print Camera 211646 (Action article 3222538, AppoTech JT5295) that the DOOM port needs
+ * to know. The printer is not driven.
  */
 #ifndef BOARD_VISION_211646_H
 #define BOARD_VISION_211646_H
@@ -18,43 +17,21 @@
  * 1.3% off the exact aspect ratio, so every row offset stays even for the NV21 chroma rows) and centred with 12 black rows above and below. */
 #define BOARD_DOOM_WIDTH  240u
 #define BOARD_DOOM_HEIGHT 160u
-#define BOARD_SCALE_8_3   1
 #define BOARD_VIEW_HEIGHT 216u
 #define BOARD_ORIGIN_Y    ((BOARD_LCD_HEIGHT - BOARD_VIEW_HEIGHT) / 2u)
-#define BOARD_CROP_X      0u
-
-/* The camera has a thermal printer, but nothing is known about its pins yet: port/doom_print.c stays a stub. */
-#define BOARD_HAS_PRINTER 0
-
-/* RAM launch only so far. No overlay: apx_spi_overlay_load() would read stock data at 0x1fc000 and fail, as on the Silvergear. The flash
- * holds the stock firmware; a deflated WAD is looked for (read only) behind an SDK image, which is not there, below this limit. */
-#define BOARD_SPI_OVERLAY     0
-#define BOARD_WAD_FLASH_LIMIT 0x1fc000u
 
 /* Name used in the boot banner. */
 #define BOARD_NAME        "Vision print camera"
 
-/* The image is only ever in RAM: at the end of the map the game starts it again instead of rebooting (port/i_system_jt5295.c). */
-#define BOARD_RAM_ONLY    1
-
-/* Boot / error text screen (port/plat.c): top-left of line 0, line pitch, and the progress bar box. */
+/* Boot / error text screen (port/plat.c): top-left of line 0, line pitch. */
 #define BOARD_TEXT_X      16u
 #define BOARD_TEXT_Y      70u
 #define BOARD_TEXT_STEP   24u
-#define BOARD_BAR_X       60u
-#define BOARD_BAR_Y       150u
-#define BOARD_BAR_W       200u
-#define BOARD_BAR_H       10u
-
-/* Game data: a processed GBADoom WAD (see wad/README.md) in the root directory of a FAT/exFAT SD card. */
-#ifndef BOARD_WAD_PATH
-#define BOARD_WAD_PATH    "0:/DOOM.WAD"
-#endif
 
 /* POWER button gestures (milliseconds). POWER shares the key ladder here, so it never combines with another key. */
 #define BOARD_POWER_TAP_MS      350u   /* released sooner than this = next weapon */
 #define BOARD_POWER_MENU_MS     650u   /* held this long = menu key */
-#define BOARD_POWER_OFF_MS     3000u   /* held this long = power the camera off */
+#define BOARD_POWER_OFF_MS     3000u   /* held this long = the end: the launcher, or off */
 
 /* Key handling: input_vision211646.c (several keys at once: ladder_vision211646.h). */
 

@@ -39,8 +39,8 @@ instrument table from this one (`tools/music/gen_tables.py`).
 ## Putting it on the camera
 
 * **SD card:** copy `doom1_e1m1.wad` to the root of a FAT/exFAT card and name it `DOOM.WAD`.
-* **In the program's own file** for the Vision Print Camera 211646 (`firmware/build/vision-211646/card/doom.elf`): made by `make`, with
-  `tools/pack_elf.py`. The compressed data is loaded with the program, which unpacks it in RAM; no `DOOM.WAD` is needed.
+* **In the program's own file** for the Vision Print Camera 211646 (branch `pure-rust`, `firmware/build/doom.elf`): made by `make`, compressed
+  (`tools/pack_wad.py`) and unpacked at the start (`firmware/port/wad.c`). The only way there; the ones below are the other branches'.
 * **In the firmware image:** `tools/spi_pack.py --wad wad/doom1_e1m1.wad` embeds a deflate-compressed copy (681 KB) in the free flash.
   It is used when there is no card, or no `DOOM.WAD` on it.
 * **Over USB, while developing:** `tools/load_wad.py wad/doom1_e1m1.wad`.
