@@ -138,21 +138,21 @@ static int read_map(int map, uint32_t *bytes)
     return end < 0 ? end : 0;
 }
 
-static void explain(int e)
+/* After an error: says so, and gives time to put a card in. POWER goes on working. */
+static void wait_for_card(int e)
 {
     const char *what = e == PLATFORM_CARD_NONE ? "NO MEMORY CARD" : e == PLATFORM_CARD_UNREADABLE ? "CARD NOT READABLE"
                      : e == PLATFORM_CARD_NOT_FOUND ? "DOOM.WAD MISSING" : e == PLATFORM_CARD_WRONG ? "WRONG DOOM.WAD" : "CARD READ ERROR";
     printf("%s: %s (%d)\n", WAD_FILE, what, e);
-    plat_status(what, "COPY DOOM.WAD TO", "APPS ON THE CARD", 1);
-}
-
-/* After an error: says so, and gives time to put a card in. POWER goes on working. */
-static void wait_for_card(int e)
-{
-    explain(e);
     platform_card_unmount();
     const uint32_t t0 = plat_ms();
-    while (plat_ms() - t0 < 2000u) { plat_poll(); plat_input_wait(); }
+    int shown = 0, held;
+    /* The picture again while the gauge moves, and once after it. */
+    while ((held = plat_input_wait()) || plat_ms() - t0 < 2000u) {
+        if (!shown || held) plat_status(what, "COPY DOOM.WAD TO", "APPS ON THE CARD", 1);
+        shown = 1;
+        plat_poll();
+    }
 }
 
 void plat_load_wad(void)

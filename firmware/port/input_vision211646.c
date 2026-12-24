@@ -14,7 +14,7 @@
  *   PRINT            use / open doors (A)                value - (LEFT); M and BACK cannot do value +, so SHUTTER enters instead
  *   POWER, tap       next weapon (A+R)                   -
  *   POWER, hold 0.65 s  menu (START)
- *   POWER, hold 3 s     back to the memory card launcher if it started DOOM, or else power off (once the key is released)
+ *   POWER, hold 3 s     back to the memory card launcher if it started DOOM, or else power off (once the key is released); a gauge shows it coming from the menu on
  *
  * The meaning of each key is decided when it goes down and kept until it is released, so a key that closes the menu does not turn
  * into a turn the moment the menu is gone.
@@ -74,12 +74,15 @@ static unsigned read_keys(void)
 }
 
 /* While the game waits for a card. */
-void plat_input_wait(void)
+int plat_input_wait(void)
 {
-    static uint32_t since;
-    if (!(read_keys() & K_POWER)) since = 0;
-    else if (!since) since = plat_ms() | 1u;
-    else if (plat_ms() - since >= BOARD_POWER_OFF_MS) platform_exit();
+    static uint32_t since;          /* the last time it was not held */
+    const uint32_t now = plat_ms();
+    if (!(read_keys() & K_POWER)) since = now;
+    const uint32_t held = now - since;
+    plat_power_gauge(held >= BOARD_POWER_MENU_MS ? held : 0);
+    if (held >= BOARD_POWER_OFF_MS) platform_exit();
+    return held >= BOARD_POWER_MENU_MS;
 }
 
 void I_ProcessKeyEvents(void)
@@ -102,6 +105,7 @@ void I_ProcessKeyEvents(void)
             power_state = 2;
             pulse_keys = KBIT(KEYD_START); pulse_until = now + 120u;
         }
+        if (power_state == 2) plat_power_gauge(held);
         if (power_state == 2 && held >= BOARD_POWER_OFF_MS) {
             platform_exit();        /* waits for the key to be released */
         }
@@ -110,6 +114,7 @@ void I_ProcessKeyEvents(void)
             pulse_keys = KBIT(KEYD_A) | KBIT(KEYD_R); pulse_until = now + 120u;     /* next weapon */
         }
         power_state = 0;
+        plat_power_gauge(0);
         const unsigned m = menu_keys, g = s & ~menu_keys;
         if (s & K_UP)      keys |= KBIT(KEYD_UP);
         if (s & K_DOWN)    keys |= KBIT(KEYD_DOWN);

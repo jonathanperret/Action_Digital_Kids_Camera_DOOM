@@ -23,6 +23,9 @@ void plat_display_clear(void);
 /* Print up to a few lines of text on a black screen and show it. Used for boot progress and fatal errors. */
 void plat_status(const char *line1, const char *line2, const char *line3, int error);
 
+/* POWER held for `held` ms on its way to BOARD_POWER_OFF_MS: a gauge over the frames sent from now on; 0: none. */
+void plat_power_gauge(uint32_t held);
+
 /* Input: virtual keys, KEYD_A + i, see i_system_jt5295.c. */
 void plat_input_init(void);
 
@@ -33,8 +36,8 @@ unsigned plat_audio_underruns(void);
  * the last map's. */
 void plat_load_wad(void);
 void plat_load_map(int map);
-/* While nothing else runs: POWER held goes back to the launcher or turns the camera off. */
-void plat_input_wait(void);
+/* While nothing else runs: POWER held goes back to the launcher or turns the camera off. Whether it is held, and the gauge is to be shown. */
+int plat_input_wait(void);
 
 /* The sounds that play are cut off: their data is about to go. */
 void plat_sound_stop(void);
