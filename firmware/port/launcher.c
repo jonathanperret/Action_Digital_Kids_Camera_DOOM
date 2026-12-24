@@ -1,7 +1,7 @@
 /*
  * launcher.c - the way back to the memory card launcher of the Vision Print Camera 211646, when that started DOOM.
  *
- * The launcher leaves a small part of itself, its kernel, at the end of the RAM, from 0x023f2000: DOOM is linked below it. Its first words say
+ * The launcher leaves a small part of itself, its kernel, at the end of the RAM, from 0x023f9000: DOOM is linked below it. Its first words say
  * whether it is there, intact, and where to jump; it then loads the rest of the launcher from the card again. The C version of
  * rust-sdk/apx/src/exit.rs and rust-sdk/launcher/kernel/src/record.rs in https://github.com/jonathanperret/vision-print-cam
  */
@@ -14,8 +14,8 @@
 
 #include "launcher.h"
 
-#define KERNEL 0x023f2000u
-#define KERNEL_SIZE 0x6000u
+#define KERNEL 0x023f9000u
+#define KERNEL_SIZE 0x7000u
 #define MAGIC 0x4b434142u       /* "BACK" */
 
 struct record { uint32_t magic, checksum, end, back; };

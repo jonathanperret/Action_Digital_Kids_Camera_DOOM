@@ -207,8 +207,8 @@ $(BUILD)/doom/%.S.o: %.S | $(BUILD)/doom
 SED_OVERLAY := -e '/FLAT_BEGIN/,/FLAT_END/d'
 SED_FLAT    := -e '/OVL_BEGIN/,/OVL_END/d' -e 's|> CODEC_RAM /\*IMAGE_REGION\*/|> EXTRA_RAM|' -e 's|> EXTRA_RAM /\*BSS_REGION\*/|> CODEC_RAM|'
 SED_COMPACT := -e '/EXTRA_CODE_BEGIN/,/EXTRA_CODE_END/d'
-# From 0x023f2000 the RAM is the memory card launcher's on this board (port/launcher.c).
-SED_LAUNCHER := $(if $(filter vision-211646,$(BOARD)),-e '/CODEC_RAM (rw) :/s/LENGTH = 1152K/LENGTH = 1096K/')
+# From 0x023e9000 the RAM is the memory card launcher's on this board: its stack, then its kernel (port/launcher.c).
+SED_LAUNCHER := $(if $(filter vision-211646,$(BOARD)),-e '/CODEC_RAM (rw) :/s/LENGTH = 1152K/LENGTH = 1060K/')
 LD_SED := $(if $(filter overlay,$(LAYOUT)),$(SED_OVERLAY),$(SED_FLAT)) $(if $(filter 0,$(EXTRA_CODE)),$(SED_COMPACT)) $(SED_LAUNCHER)
 $(BUILD)/doom.ld: linker/doom.ld Makefile | $(BUILD)
 	sed $(LD_SED) $< > $@
