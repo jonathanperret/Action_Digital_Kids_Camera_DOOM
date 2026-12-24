@@ -59,7 +59,7 @@ int main(void)
     apx_spi_init();
 #endif
     boot_trail(BOARD_SPI_OVERLAY ? "DOOM: overlay in place" : "DOOM: image in place");
-    /* The engine's zeroed state lives outside the SDK's .bss: a USB launch has it zeroed, an SPI boot does not. Cleared in pieces so that
+    /* The engine's zeroed state lives outside the SDK's .bss: nothing has cleared it when the program starts. Cleared in pieces so that
      * the watchdog (which the BootROM leaves armed for a couple of seconds) is fed while 450-660 KiB of DDR is written. */
     for (unsigned char *p = __doom_bss_start; p < __doom_bss_end;) {
         const size_t n = (size_t)(__doom_bss_end - p) > 65536u ? 65536u : (size_t)(__doom_bss_end - p);

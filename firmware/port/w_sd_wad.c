@@ -121,7 +121,7 @@ static int load_wad_from_flash(void)
 }
 
 /*
- * A compressed copy that came with the image, in a DOOM.APX file (tools/pack_apx.py, which describes the layout): it ends at the end of
+ * A compressed copy that came with the image, in card/doom.elf (tools/pack_elf.py, which describes the layout): it ends at the end of
  * the WAD buffer and is unpacked to its start. The packer made sure that the output stays behind the input. Afterwards the ordinary
  * footer is written, as if the WAD had been sent over USB.
  */
@@ -235,7 +235,7 @@ int plat_load_wad(void)
 
     const int packed = load_wad_from_image();
     if (packed == 0) return 0;
-    if (packed < 0) { plat_status("DOOM", "GAME DATA DAMAGED", "COPY DOOM.APX AGAIN", 1); return -1; }
+    if (packed < 0) { plat_status("DOOM", "GAME DATA DAMAGED", "COPY DOOM.ELF AGAIN", 1); return -1; }
 
     plat_status("DOOM", "INSERT SD CARD WITH", "DOOM.WAD", 0);
     for (unsigned attempt = 0;; attempt++) {

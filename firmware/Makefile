@@ -2,7 +2,8 @@
 #
 #   make                              Action Vision:   build/doom.elf + build/doom.manifest.json
 #   make BOARD=silvergear-3222882     Silvergear:      build/silvergear-3222882/doom.elf + doom.manifest.json
-#   make BOARD=vision-211646          Vision Print Camera 211646 (RAM launch only): build/vision-211646/doom.elf + doom.manifest.json
+#   make BOARD=vision-211646          Vision Print Camera 211646 (RAM launch only): build/vision-211646/card/doom.elf, game data included;
+#                                     needs vision-print-cam beside this repository, or VPC=/path
 #   make clean [BOARD=...]
 #
 # The toolchain is the patched or1k-appotech-elf GCC, see ../docs/TOOLCHAIN.md. It is looked up in ../toolchain/install
@@ -141,16 +142,20 @@ FORCE:
 $(BUILD)/buildid.stamp: FORCE | $(BUILD)
 	@echo $(BUILD_ID) > $@.tmp; if cmp -s $@.tmp $@; then rm $@.tmp; else mv $@.tmp $@; fi
 $(BUILD)/sdk/debug.o $(BUILD)/sdk/trace.o $(BUILD)/doom/main.c.o: $(BUILD)/buildid.stamp
-all: $(BUILD)/doom.manifest.json $(if $(filter flat,$(LAYOUT)),$(BUILD)/DOOM.APX)
+all: $(BUILD)/$(if $(filter vision-211646,$(BOARD)),card/doom.elf,doom.manifest.json)
 
 $(BUILD)/music/music_data.inc: $(MUSIC_GEN) $(MUSIC_WAD)
 	mkdir -p $(@D) && python3 $(MUSIC_GEN) $(MUSIC_WAD) $(@D)
 $(BUILD)/doom/i_sound_jt5295.c.o: $(BUILD)/music/music_data.inc
 
-# One file for the memory card, game data included (WAD=file uses another one).
+# One stripped file for the memory card and for USB, game data included (WAD=file uses another one). The format and the tool that writes it
+# are vision-print-cam's (github.com/jonathanperret/vision-print-cam).
+VPC ?= $(abspath $(ROOT)/../vision-print-cam)
 WAD ?= ../wad/doom1_e1m1.wad
-$(BUILD)/DOOM.APX: $(BUILD)/doom.manifest.json ../tools/pack_apx.py $(WAD)
-	python3 ../tools/pack_apx.py $< --sdk "$(SDK)" --output $@ --wad "$(WAD)"
+$(BUILD)/card/doom.elf: $(BUILD)/doom.elf ../tools/pack_elf.py ../tools/check_clock_elf.py $(VPC)/tools/program_file.py $(WAD)
+	mkdir -p $(@D)
+	python3 ../tools/check_clock_elf.py $< --output $(BUILD)/doom.clock-check.json
+	python3 ../tools/pack_elf.py $< --build-id $(BUILD_ID) --output $@ --format "$(VPC)/tools/program_file.py" --wad "$(WAD)"
 
 $(BUILD) $(BUILD)/sdk $(BUILD)/doom $(BUILD)/tusb:
 	mkdir -p $@

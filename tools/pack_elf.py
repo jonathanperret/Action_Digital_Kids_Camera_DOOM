@@ -1,12 +1,15 @@
 #!/usr/bin/env python3
-"""Pack a DOOM build and its game data into one .APX file for the memory card (/APPS, started by appotech-sdk's examples/sd-boot).
+"""Pack a DOOM build and its game data into one file, card/doom.elf, for the Vision Print Camera 211646: its card launcher and its USB launch.
 
-    python3 tools/pack_apx.py firmware/build/vision-211646/doom.manifest.json --output DOOM.APX [--wad FILE]
+    python3 tools/pack_elf.py firmware/build/vision-211646/doom.elf --build-id ID --output card/doom.elf --format program_file.py [--wad FILE]
+
+The first doom.elf is the linker's, with its symbols; the one written is stripped and has a note and a checksum. program_file.py is
+tools/program_file.py of github.com/jonathanperret/vision-print-cam: it describes the format and writes the file.
 
 Without --wad the data is downloaded (once, kept beside the output): the shareware E1M1 data in GBADoom's format, trimmed to fit, as
-published in matu6968's repository; its SHA-256 is checked. Needs only Python: no compiler.
+published in matu6968's repository; its SHA-256 is checked. Needs only Python (with pyelftools): no compiler.
 
-The data goes in compressed, as one more segment that ends at the end of the WAD buffer (linker/doom.ld, WAD_RAM). The program unpacks it
+The data goes in compressed, as one more piece that ends at the end of the WAD buffer (linker/doom.ld, WAD_RAM). The program unpacks it
 from there to the start of the same buffer (port/w_sd_wad.c, load_wad_from_image). The two overlap: this script checks that the unpacked
 bytes never catch up with the compressed ones still to be read. Layout, little endian:
     CRC-32 of the unpacked data | raw deflate stream | zeros up to a multiple of 4 | footer: "DZIP", length before the footer, its
@@ -14,7 +17,6 @@ bytes never catch up with the compressed ones still to be read. Layout, little e
 """
 import argparse
 import hashlib
-import json
 import struct
 import sys
 import tempfile
@@ -26,7 +28,6 @@ ROOT = Path(__file__).resolve().parent.parent
 URL = 'https://raw.githubusercontent.com/matu6968/Action_Digital_Kids_Camera_DOOM/c3c8668/wad/doom1_e1m1.wad'
 SHA256 = 'ab57c72666bd3d98a88b0b7c3f0c46ed326753d7ebc1e894aa367dae47740869'
 BUFFER, BUFFER_END, FOOTER = 0x02000000, 0x02180000, 16
-LOWEST = 0x02080000          # apx_app_launch() loads nothing below this
 MARGIN = 16384               # the decoder reads 4 KiB at a time; well above that
 
 
@@ -52,7 +53,7 @@ def compress(raw):
     for at in range(0, len(stream), 1024):
         out += len(d.decompress(stream[at:at + 1024]))
         gap = min(gap, address + 4 + at - (BUFFER + out))
-    if out != len(raw) or gap < MARGIN or address < LOWEST:
+    if out != len(raw) or gap < MARGIN or address < BUFFER:
         sys.exit(f'the data does not fit: smallest gap {gap} bytes (at least {MARGIN} needed), starts at {address:#x}')
     print(f'game data: {len(raw)} bytes, {len(stream)} compressed at {address:#x}; smallest gap while unpacking {gap} bytes')
     return address, blob + struct.pack('<4sIII', b'DZIP', len(blob), ~len(blob) & 0xffffffff, len(raw))
@@ -60,29 +61,23 @@ def compress(raw):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument('manifest', type=Path)
+    parser.add_argument('linked', type=Path, help='doom.elf, as linked')
     parser.add_argument('-o', '--output', type=Path, required=True)
+    parser.add_argument('--build-id', required=True)
     parser.add_argument('--wad', type=Path)
-    parser.add_argument('--sdk', type=Path, default=ROOT.parent / 'appotech-sdk')
+    parser.add_argument('--format', type=Path, required=True, help='program_file.py')
     args = parser.parse_args()
-    sys.path.insert(0, str(args.sdk / 'tools'))
-    from pack_app import pack
+    sys.path.insert(0, str(args.format.resolve().parent))
+    import program_file
     address, data = compress((args.wad or download(args.output.parent)).read_bytes())
-    manifest = json.loads(args.manifest.read_text())
-    window = address & ~0xfff
-    if any(base < BUFFER_END and base + length > window for base, length in manifest['reservations']):
-        sys.exit('the image itself uses the memory the data needs')
     with tempfile.TemporaryDirectory() as folder:
-        folder = Path(folder)
-        for segment in manifest['segments']:
-            (folder / segment['file']).write_bytes((args.manifest.parent / segment['file']).read_bytes())
-        (folder / 'data.bin').write_bytes(data)
-        manifest['reservations'].append([window, BUFFER_END - window])
-        manifest['segments'].append({'file': 'data.bin', 'address': address, 'bytes': len(data), 'memory_bytes': len(data),
-                                     'sha256': hashlib.sha256(data).hexdigest()})
-        (folder / 'packed.manifest.json').write_text(json.dumps(manifest))
-        result = pack(folder / 'packed.manifest.json', args.output)
-    print(f"{args.output}: {result['bytes']} bytes, build {manifest['build_id']}")
+        packed = Path(folder) / 'data.bin'
+        packed.write_bytes(data)
+        try:                                                    # port/main.c clears .doom_bss
+            program_file.pack(args.linked, args.output, args.build_id, free=['.doom_bss'], data=[f'{address:#x}:{packed}'])
+        except program_file.Refused as why:
+            sys.exit(f'{args.output} not written: {why}')
+    program_file.show(args.output)
 
 
 if __name__ == '__main__':
