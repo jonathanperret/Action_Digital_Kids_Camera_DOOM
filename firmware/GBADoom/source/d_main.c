@@ -258,7 +258,7 @@ static void D_Display (void)
 static void D_DoomLoop(void)
 {
 #if DOOM_DEMO_TRACE
-    /* Changed for the JT5295 port: for tests: the demo once, as fast as it goes, with nothing drawn and no keys (port/demo.c). */
+    /* Changed for the JT5295 port: for tests: the demo once, as fast as it goes, with nothing drawn (2: one tic in 8 is) and no keys (port/demo.c). */
     _g->advancedemo = false;
     G_DeferedPlayDemo("");
     for (;;)
@@ -270,6 +270,8 @@ static void D_DoomLoop(void)
             plat_demo_end();
         if (_g->player.mo)
             S_UpdateSounds(_g->player.mo);
+        if (DOOM_DEMO_TRACE > 1 && !(_g->gametic & 7))
+            D_Display();
         plat_poll();
     }
 #endif
