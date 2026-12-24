@@ -11,6 +11,7 @@
 #   THUMBNAIL=/path/to/a.png  the picture the camera's launcher shows, 96 x 72
 #   TOUR=8        for tests: the game plays itself, 8 seconds in each map (port/tour.c)
 #   DEMO_TRACE=1  for tests: plays APPS/doom.lmp at once without drawing, and prints where the player is at each tic (port/demo.c, tools/demo_compare.py)
+#                 DEMO_TRACE=2 draws one tic in 8 too
 
 ROOT    := $(abspath ..)
 VPC     ?= $(abspath $(ROOT)/../vision-print-cam)
