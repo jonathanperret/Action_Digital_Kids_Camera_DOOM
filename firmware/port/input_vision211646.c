@@ -13,7 +13,7 @@
  *   PRINT            use / open doors (A)                value - (LEFT); M and BACK cannot do value +, so SHUTTER enters instead
  *   POWER, tap       next weapon (A+R)                   -
  *   POWER, hold 0.65 s  menu (START)
- *   POWER, hold 3 s     power the camera off (the SDK waits for the key to be released first)
+ *   POWER, hold 3 s     back to the memory card launcher if it started DOOM, or else power off (once the key is released)
  *
  * The SDK names BACK "EXIT" and M "MODE".
  * The meaning of a key is decided when it goes down and kept until it is released, so a key that closes the menu does not turn
@@ -27,6 +27,7 @@
 
 #include "doomdef.h"
 #include "global_data.h"
+#include "launcher.h"
 #include "plat.h"
 #include "plat_input.h"
 
@@ -72,6 +73,7 @@ void I_ProcessKeyEvents(void)
             pulse_keys = KBIT(KEYD_START); pulse_until = now + 120u;
         }
         if (power_state == 2 && held >= BOARD_POWER_OFF_MS) {
+            launcher_return();
             printf("power off requested\n");
             (void)apx_power_off();          /* waits for the key to be released, then cuts the power */
         }

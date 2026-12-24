@@ -132,7 +132,7 @@ no UP or DOWN. That leaves no way to walk backwards, strafe, or pick a weapon by
 | PRINT | **print the screen** (see below) | value - |
 | POWER, tap | next weapon | - |
 | POWER, hold 0.65 s | menu | |
-| POWER, hold 3 s | power the camera off (after you let go) | |
+| POWER, hold 3 s | back to the memory card launcher if it started DOOM, or else power the camera off (after you let go) | |
 
 What a key means is decided when it goes down and kept until it is released, so the EXIT that closes a menu does not turn into a
 walk forward the moment the menu is gone.

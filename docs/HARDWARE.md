@@ -39,7 +39,7 @@ The DOOM image's own map ([`firmware/linker/doom.ld`](../firmware/linker/doom.ld
 | `0x02200000-0x02203fff` | 16 KiB | stack (about 1.2 KiB deepest use seen) |
 | `0x02210000-0x0221ffff` | 64 KiB | display DMA workspace (SDK) |
 | `0x02220000-0x022dffff` | 768 KiB | the SDK's `.extra_bss` (debug link buffers, TinyUSB state, 14 KiB) and the engine's zeroed state: 256 KiB zone, 38 KiB engine frame, the NV21 plane sets, mixer blocks, SPI/inflate buffers. Vision about 457 KiB used. **Silvergear about 723 KiB**: planes are 230 KiB, plus 68 KiB printer workspace, 38 KiB print capture, and 45 KiB of SDK printer/peripheral/USB code (`EXTRA_CODE=1`) |
-| `0x022e0000-0x023fffff` | 1152 KiB (about 665 KiB used) | engine code, constants and initialised data (an overlay on SPI boot) |
+| `0x022e0000-0x023fffff` | 1152 KiB (about 665 KiB used) | engine code, constants and initialised data (an overlay on SPI boot). On the Vision Print Camera 211646 the last 56 KiB, from `0x023f2000`, are left to the memory card launcher |
 
 The Vision keeps the SDK's peripheral and USB code in the runtime window (`EXTRA_CODE=0`), because a file-backed segment in the extra bank
 makes the packed SPI image carry the ~0.5 MiB of zeros between the two windows. The Silvergear does not fit that way and uses the extra bank;
