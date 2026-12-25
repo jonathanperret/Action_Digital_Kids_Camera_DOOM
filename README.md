@@ -7,7 +7,7 @@
 > 109, 64 KB at most) put on the card as `APPS/doom.lmp` plays after the title, tic for tic as in the original (`firmware/port/demo.c`; checked against Chocolate Doom with
 > `tools/demo_compare.py`). To build it: `make -C doom/image` in vision-print-cam, or `make VPC=/path/to/vision-print-cam
 > PREFIX=/path/to/the/C/compiler` in `firmware/`. The two cameras below, which need the C SDK, are on the other branches; the rest of this page, `docs/`, and the
-> scripts of `tools/` that launch, install or talk to those builds (all but `ladder_test.c`, `pack_episode.py`, `wad_trim.py`, `music/`, `e1maps/` and
+> scripts of `tools/` that launch, install or talk to those builds (all but `pack_episode.py`, `wad_trim.py`, `music/`, `e1maps/` and
 > `tests/`) are about them. `tools/camtest.py` of vision-print-cam presses the keys and takes pictures of the screen here.
 
 <img src="images/doom-ingame-on-hardware.jpg" width="440" alt="DOOM running on both cameras">

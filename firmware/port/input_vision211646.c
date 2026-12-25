@@ -1,7 +1,7 @@
 /*
  * input_vision211646.c - key mapping for the Vision Print Camera 211646.
  *
- * All seven keys, POWER included, sit on one ADC resistor ladder. ladder_vision211646.h tells several held together apart: walking, turning
+ * All seven keys, POWER included, sit on one ADC resistor ladder. platform_keys() tells several held together apart: walking, turning
  * and firing at once, among others. POWER hides every other key, so it can never be a modifier. Keys as printed on the camera: UP, DOWN,
  * POWER on the left of the screen; BACK, M, PRINT on the right; SHUTTER on top.
  * (Strafing and weapon selection by direction are not available; the next weapon is a POWER tap.)
@@ -25,7 +25,6 @@
 
 #include "doomdef.h"
 #include "global_data.h"
-#include "ladder_vision211646.h"
 #include "plat.h"
 #include "plat_input.h"
 
@@ -38,8 +37,6 @@ static unsigned power_state;        /* 0 idle, 1 held (candidate tap), 2 menu se
 static unsigned power_armed;        /* the press that powered the camera on is ignored until it is released */
 static uint32_t pulse_until;        /* timed virtual key */
 static uint16_t pulse_keys;
-static struct ladder ladder;
-static uint32_t last_burst;         /* ticks */
 static unsigned menu_keys;          /* the keys that went down in a menu */
 static unsigned last_keys;
 static int power_in_menu;
@@ -51,26 +48,8 @@ void plat_input_init(void)
     power_armed = 0;
     pulse_until = 0;
     pulse_keys = 0;
-    ladder = (struct ladder){0};
-    last_burst = platform_ticks();
     menu_keys = last_keys = 0;
     power_in_menu = 0;
-}
-
-/* The keys down. This is called about once per frame, too seldom for one reading at a time: it takes a burst instead. */
-static unsigned read_keys(void)
-{
-    if (platform_ticks() - last_burst < 328u) return ladder.keys;            /* 10 ms */
-    last_burst = platform_ticks();
-    uint32_t sum = 0, low = 0xffffu, high = 0;
-    for (unsigned i = 0; i < LADDER_BURST; i++) {
-        const int v = platform_ladder();
-        if (v < 0) return ladder.keys;
-        sum += (uint32_t)v;
-        if ((uint32_t)v < low) low = (uint32_t)v;
-        if ((uint32_t)v > high) high = (uint32_t)v;
-    }
-    return ladder_feed(&ladder, sum, high - low);
 }
 
 /* While the game waits for a card. */
@@ -78,7 +57,7 @@ int plat_input_wait(void)
 {
     static uint32_t since;          /* the last time it was not held */
     const uint32_t now = plat_ms();
-    if (!(read_keys() & K_POWER)) since = now;
+    if (!(platform_keys() & PLATFORM_KEY_POWER)) since = now;
     const uint32_t held = now - since;
     plat_power_gauge(held >= BOARD_POWER_MENU_MS ? held : 0);
     if (held >= BOARD_POWER_OFF_MS) platform_exit();
@@ -87,14 +66,14 @@ int plat_input_wait(void)
 
 void I_ProcessKeyEvents(void)
 {
-    const unsigned s = read_keys();
+    const unsigned s = platform_keys();
     const uint32_t now = plat_ms();
-    const int power = (s & K_POWER) != 0;
+    const int power = (s & PLATFORM_KEY_POWER) != 0;
     uint16_t keys = 0;
 
     const unsigned pressed = s & ~last_keys;        /* the keys that just went down: decide which mapping applies to them */
     menu_keys = (menu_keys & s & ~pressed) | (_g->menuactive ? pressed : 0u);
-    if (pressed & K_POWER) power_in_menu = _g->menuactive ? 1 : 0;
+    if (pressed & PLATFORM_KEY_POWER) power_in_menu = _g->menuactive ? 1 : 0;
     last_keys = s;
     if (!power) power_armed = 1;
 
@@ -116,16 +95,16 @@ void I_ProcessKeyEvents(void)
         power_state = 0;
         plat_power_gauge(0);
         const unsigned m = menu_keys, g = s & ~menu_keys;
-        if (s & K_UP)      keys |= KBIT(KEYD_UP);
-        if (s & K_DOWN)    keys |= KBIT(KEYD_DOWN);
-        if (m & K_SHUTTER) keys |= KBIT(KEYD_A);
-        if (m & K_M)       keys |= KBIT(KEYD_A);
-        if (m & K_PRINT)   keys |= KBIT(KEYD_LEFT);
-        if (m & K_BACK)    keys |= KBIT(KEYD_START);
-        if (g & K_BACK)    keys |= KBIT(KEYD_LEFT);
-        if (g & K_M)       keys |= KBIT(KEYD_RIGHT);
-        if (g & K_PRINT)   keys |= KBIT(KEYD_A);
-        if (g & K_SHUTTER) keys |= KBIT(KEYD_B);
+        if (s & PLATFORM_KEY_UP)        keys |= KBIT(KEYD_UP);
+        if (s & PLATFORM_KEY_DOWN)      keys |= KBIT(KEYD_DOWN);
+        if (m & PLATFORM_KEY_SHUTTER)   keys |= KBIT(KEYD_A);
+        if (m & PLATFORM_KEY_M)         keys |= KBIT(KEYD_A);
+        if (m & PLATFORM_KEY_PRINT)     keys |= KBIT(KEYD_LEFT);
+        if (m & PLATFORM_KEY_BACK)      keys |= KBIT(KEYD_START);
+        if (g & PLATFORM_KEY_BACK)      keys |= KBIT(KEYD_LEFT);
+        if (g & PLATFORM_KEY_M)         keys |= KBIT(KEYD_RIGHT);
+        if (g & PLATFORM_KEY_PRINT)     keys |= KBIT(KEYD_A);
+        if (g & PLATFORM_KEY_SHUTTER)   keys |= KBIT(KEYD_B);
     }
 
     if (pulse_until) {

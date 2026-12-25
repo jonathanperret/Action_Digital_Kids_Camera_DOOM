@@ -33,6 +33,6 @@
 #define BOARD_POWER_MENU_MS     650u   /* held this long = menu key */
 #define BOARD_POWER_OFF_MS     3000u   /* held this long = the end: the launcher, or off */
 
-/* Key handling: input_vision211646.c (several keys at once: ladder_vision211646.h). */
+/* Key handling: input_vision211646.c (several keys at once: platform_keys). */
 
 #endif
