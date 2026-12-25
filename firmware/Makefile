@@ -81,8 +81,10 @@ $(BUILD)/doom/i_sound_jt5295.c.o: $(BUILD)/music/music_data.inc
 $(BUILD)/music/wad_extras.inc: ../tools/wad_extras.py ../tools/wad_trim.py ../wad/doom1_gba.wad $(MUSIC_WAD)
 	mkdir -p $(@D) && python3 $< ../wad/doom1_gba.wad $(MUSIC_WAD) $@
 $(BUILD)/doom/wad_original.c.o: $(BUILD)/music/wad_extras.inc
-# It runs between two maps only: small rather than fast.
-$(BUILD)/doom/wad_original.c.o: CFLAGS += -Os
+
+# Small rather than fast: what runs between two maps, or draws menus and still pictures. The heap needs the room (64 KB at least, apx.ld).
+SMALL := wad_original wad saves demo d_main p_setup m_menu m_cheat wi_stuff f_finale f_wipe am_map hu_lib hu_stuff st_lib st_stuff g_game
+$(SMALL:%=$(BUILD)/doom/%.c.o): CFLAGS += -Os
 
 # The game data: all nine maps, cut into what each needs (wad/README.md).
 $(BUILD)/doom.wad: ../tools/pack_episode.py ../tools/wad_trim.py ../wad/doom1_gba.wad $(MUSIC_WAD) | $(BUILD)/doom

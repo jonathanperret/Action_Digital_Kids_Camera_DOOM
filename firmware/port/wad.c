@@ -19,7 +19,7 @@
 #include "wad_original.h"
 
 #define SECTOR      512u
-#define WAD_ROOM    (2232u * 1024u)     /* the largest map (E1M3) needs 2228 KB, directory included */
+#define WAD_ROOM    (2229u * 1024u)     /* the largest map (E1M3) needs 2228 KB, directory included */
 #define TABLE_ROOM  (24u * 1024u)
 #define PIECE       (32u * 1024u)       /* between two pieces USB, the watchdog and the speaker are served */
 #define WAD_FILE    "APPS/doom.wad"
