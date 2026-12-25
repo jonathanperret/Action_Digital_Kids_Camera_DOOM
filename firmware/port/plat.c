@@ -44,25 +44,27 @@ void plat_planes(uint8_t **y, uint8_t **vu)
 static uint32_t gauge_ms;
 void plat_power_gauge(uint32_t held) { gauge_ms = held; }
 
-static void draw_gauge(uint8_t *luma, uint8_t *chroma, unsigned pitch)
+/* Pixel (x, y) of the screen is at luma[x * across + y * down]; its colour, for an even x and y, at chroma[x / 2 * colour_across + y / 2 * colour_down]. */
+static void draw_gauge(uint8_t *luma, uint8_t *chroma, int across, int down, int colour_across, int colour_down)
 {
-    /* X, Y in the game's picture; column c of the gauge is a line of the planes */
-    enum { W = 144, H = 32, X = ((BOARD_LCD_WIDTH - W) / 2) & ~1, Y = (((ROWS - H) / 2) & ~1) - BOARD_ORIGIN_Y, ICON = 21, BAR_X = 36, BAR_W = 96, BAR_Y = 11, BAR_H = 10 };
+    enum { W = 144, H = 32, X = ((BOARD_LCD_WIDTH - W) / 2) & ~1, Y = ((ROWS - H) / 2) & ~1, ICON = 21, BAR_X = 36, BAR_W = 96, BAR_Y = 11, BAR_H = 10 };
     static const uint64_t icon[ICON] = {        /* two bits a pixel, the left one lowest: how light it is */
         0x0001afe9000ull, 0x000bffff800ull, 0x007ffffff40ull, 0x01fff8bffd0ull, 0x03fff8bfff0ull, 0x0bfff8bfff8ull, 0x1ff5f8bd7fdull,
         0x2fe0b8b82feull, 0x2fd2f8be1feull, 0x3fc3f8bf0ffull, 0x3f87f8bf4bfull, 0x3f87ffff4bfull, 0x2fc3ffff0feull, 0x2fd2fffe1feull,
         0x1fe0bff82fdull, 0x0bf41a907f8ull, 0x03fe0002ff0ull, 0x01ffe56ffd0ull, 0x007ffffff40ull, 0x000bffff800ull, 0x0001afe9000ull,
     };
     const unsigned full = (gauge_ms < BOARD_POWER_OFF_MS ? gauge_ms : BOARD_POWER_OFF_MS) * BAR_W / BOARD_POWER_OFF_MS;
-    for (unsigned c = 0; c < W; c++) {
-        uint8_t *p = luma + (BOARD_LCD_WIDTH - 1 - X - c) * pitch + Y;
-        memset(p, c == 0 || c == W - 1 ? 240 : 24, H);
-        p[0] = p[H - 1] = 240;
-        if (c >= BAR_X && c < BAR_X + BAR_W) memset(p + BAR_Y, c - BAR_X < full ? 240 : 80, BAR_H);
-        if (c >= 8 && c < 8 + ICON)
-            for (unsigned r = 0; r < ICON; r++) p[5 + r] = 24 + 72 * (icon[r] >> (2 * (c - 8)) & 3);
-        if (!(c & 1)) memset(chroma + (BOARD_LCD_WIDTH - 1 - X - c) / 2 * pitch + Y, 128, H);
-    }
+    for (int c = 0; c < W; c++)
+        for (int r = 0; r < H; r++) {
+            const int edge = c == 0 || c == W - 1 || r == 0 || r == H - 1, bar = c >= BAR_X && c < BAR_X + BAR_W && r >= BAR_Y && r < BAR_Y + BAR_H;
+            unsigned v = edge ? 240 : bar ? ((unsigned)(c - BAR_X) < full ? 240 : 80) : 24;
+            if (c >= 8 && c < 8 + ICON && r >= 5 && r < 5 + ICON) v = 24 + 72 * (icon[r - 5] >> (2 * (c - 8)) & 3);
+            luma[(X + c) * across + (Y + r) * down] = (uint8_t)v;
+            if (!((c | r) & 1)) {
+                uint8_t *vu = chroma + (X + c) / 2 * colour_across + (Y + r) / 2 * colour_down;
+                vu[0] = vu[1] = 128;
+            }
+        }
 }
 
 static uint8_t *view_luma, *view_chroma;
@@ -82,12 +84,19 @@ unsigned plat_view_planes(uint8_t **y, uint8_t **vu)
 
 int plat_view_present(void)
 {
-    if (gauge_ms) draw_gauge(view_luma, view_chroma, view_pitch);
+    const int pitch = (int)view_pitch;      /* column x is line 319 - x, from row BOARD_ORIGIN_Y down */
+    if (gauge_ms)
+        draw_gauge(view_luma + (BOARD_LCD_WIDTH - 1) * pitch - BOARD_ORIGIN_Y, view_chroma + (BOARD_LCD_WIDTH / 2 - 1) * pitch - BOARD_ORIGIN_Y, -pitch, 1, -pitch, 2);
     return platform_screen_send_turned(BOARD_ORIGIN_Y, BOARD_VIEW_HEIGHT);
 }
 
 int plat_present(void)
 {
+    if (gauge_ms) {
+        uint8_t *y, *vu;
+        plat_planes(&y, &vu);
+        draw_gauge(y, vu, 1, PITCH, 2, PITCH);
+    }
     return platform_screen_send();
 }
 
