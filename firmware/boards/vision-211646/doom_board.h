@@ -31,7 +31,7 @@
 /* POWER button gestures (milliseconds). POWER shares the key ladder here, so it never combines with another key. */
 #define BOARD_POWER_TAP_MS      350u   /* released sooner than this = next weapon */
 #define BOARD_POWER_MENU_MS     650u   /* held this long = menu key */
-#define BOARD_POWER_OFF_MS     3000u   /* held this long = the end: the launcher, or off */
+#define BOARD_POWER_OFF_MS     2000u   /* held this long = the end: the launcher, or off */
 
 /* Key handling: input_vision211646.c (several keys at once: platform_keys). */
 

@@ -14,7 +14,7 @@
  *   PRINT            use / open doors (A)                value - (LEFT); M and BACK cannot do value +, so SHUTTER enters instead
  *   POWER, tap       next weapon (A+R)                   -
  *   POWER, hold 0.65 s  menu (START)
- *   POWER, hold 3 s     back to the memory card launcher if it started DOOM, or else power off (once the key is released); a gauge shows it coming from the menu on
+ *   POWER, hold 2 s     back to the memory card launcher if it started DOOM, or else power off (once the key is released); a gauge shows it coming from the menu on
  *
  * The meaning of each key is decided when it goes down and kept until it is released, so a key that closes the menu does not turn
  * into a turn the moment the menu is gone.
