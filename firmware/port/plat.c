@@ -3,7 +3,7 @@
  *
  * The screen takes NV21 planes: a luma plane and an interleaved V,U plane, rows of BOARD_NV21_PITCH bytes. The platform library has two plane
  * sets and gives them in turn, so the engine can start the next frame while the previous one is still being sent. The engine's 8-bit
- * palette frame is turned into planes in i_system_jt5295.c.
+ * palette frame is turned into planes in i_system_jt5295.c, in the panel's own order, so that nothing tears; the text screen is sent row by row.
  */
 #include <stdio.h>
 #include <string.h>
@@ -44,38 +44,54 @@ void plat_planes(uint8_t **y, uint8_t **vu)
 static uint32_t gauge_ms;
 void plat_power_gauge(uint32_t held) { gauge_ms = held; }
 
-static void draw_gauge(void)
+static void draw_gauge(uint8_t *luma, uint8_t *chroma, unsigned pitch)
 {
-    uint8_t *luma, *chroma;
-    plat_planes(&luma, &chroma);
-    enum { W = 144, H = 32, X = ((BOARD_LCD_WIDTH - W) / 2) & ~1, Y = ((ROWS - H) / 2) & ~1, ICON = 21, BAR_X = 36, BAR_W = 96, BAR_Y = 11, BAR_H = 10 };
+    /* X, Y in the game's picture; column c of the gauge is a line of the planes */
+    enum { W = 144, H = 32, X = ((BOARD_LCD_WIDTH - W) / 2) & ~1, Y = (((ROWS - H) / 2) & ~1) - BOARD_ORIGIN_Y, ICON = 21, BAR_X = 36, BAR_W = 96, BAR_Y = 11, BAR_H = 10 };
     static const uint64_t icon[ICON] = {        /* two bits a pixel, the left one lowest: how light it is */
         0x0001afe9000ull, 0x000bffff800ull, 0x007ffffff40ull, 0x01fff8bffd0ull, 0x03fff8bfff0ull, 0x0bfff8bfff8ull, 0x1ff5f8bd7fdull,
         0x2fe0b8b82feull, 0x2fd2f8be1feull, 0x3fc3f8bf0ffull, 0x3f87f8bf4bfull, 0x3f87ffff4bfull, 0x2fc3ffff0feull, 0x2fd2fffe1feull,
         0x1fe0bff82fdull, 0x0bf41a907f8ull, 0x03fe0002ff0ull, 0x01ffe56ffd0ull, 0x007ffffff40ull, 0x000bffff800ull, 0x0001afe9000ull,
     };
     const unsigned full = (gauge_ms < BOARD_POWER_OFF_MS ? gauge_ms : BOARD_POWER_OFF_MS) * BAR_W / BOARD_POWER_OFF_MS;
-    for (unsigned r = 0; r < H; r++) {
-        uint8_t *p = luma + (Y + r) * PITCH + X;
-        memset(p, r == 0 || r == H - 1 ? 240 : 24, W);
-        p[0] = p[W - 1] = 240;
-        if (r >= BAR_Y && r < BAR_Y + BAR_H) {
-            memset(p + BAR_X, 80, BAR_W);
-            memset(p + BAR_X, 240, full);
-        }
-        if (r >= 5 && r < 5 + ICON)
-            for (unsigned c = 0; c < ICON; c++) p[8 + c] = 24 + 72 * (icon[r - 5] >> (2 * c) & 3);
+    for (unsigned c = 0; c < W; c++) {
+        uint8_t *p = luma + (BOARD_LCD_WIDTH - 1 - X - c) * pitch + Y;
+        memset(p, c == 0 || c == W - 1 ? 240 : 24, H);
+        p[0] = p[H - 1] = 240;
+        if (c >= BAR_X && c < BAR_X + BAR_W) memset(p + BAR_Y, c - BAR_X < full ? 240 : 80, BAR_H);
+        if (c >= 8 && c < 8 + ICON)
+            for (unsigned r = 0; r < ICON; r++) p[5 + r] = 24 + 72 * (icon[r] >> (2 * (c - 8)) & 3);
+        if (!(c & 1)) memset(chroma + (BOARD_LCD_WIDTH - 1 - X - c) / 2 * pitch + Y, 128, H);
     }
-    for (unsigned r = Y / 2; r < (Y + H) / 2; r++) memset(chroma + r * PITCH + X, 128, W);
+}
+
+static uint8_t *view_luma, *view_chroma;
+static unsigned view_pitch;
+
+unsigned plat_view_planes(uint8_t **y, uint8_t **vu)
+{
+    view_pitch = platform_screen_planes_turned(BOARD_ORIGIN_Y, BOARD_VIEW_HEIGHT, &view_luma, &view_chroma);
+    if (!view_pitch) {
+        printf("the screen did not start\n");
+        for (;;) plat_poll();
+    }
+    *y = view_luma;
+    *vu = view_chroma;
+    return view_pitch;
+}
+
+int plat_view_present(void)
+{
+    if (gauge_ms) draw_gauge(view_luma, view_chroma, view_pitch);
+    return platform_screen_send_turned(BOARD_ORIGIN_Y, BOARD_VIEW_HEIGHT);
 }
 
 int plat_present(void)
 {
-    if (gauge_ms) draw_gauge();
     return platform_screen_send();
 }
 
-/* Both sets black: the game does not draw above and below its picture. */
+/* All black: the game's pictures leave what is above and below them. */
 void plat_display_clear(void)
 {
     for (unsigned i = 0; i < 2; i++) {

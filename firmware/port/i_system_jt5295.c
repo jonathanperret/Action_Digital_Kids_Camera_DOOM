@@ -51,7 +51,7 @@ void I_ClearWindow_e32(void)      { memset(framebuffer, 0, sizeof framebuffer); 
 
 /* ------------------------------------------------------------------ palette -> luma / chroma tables */
 
-static uint16_t lut_y2[256];     /* luma, duplicated into both bytes: one halfword store = two pixels */
+static uint8_t lut_y[256];       /* luma */
 static uint16_t lut_vu[256];     /* V in the low byte, U in the high byte (this panel's NV21 is V,U) */
 static const byte *lut_source;
 
@@ -67,7 +67,7 @@ void I_SetPallete_e32(const byte *pallete)
         const uint8_t y = clamp8((77 * r + 150 * g + 29 * b) >> 8);
         const uint8_t u = clamp8(128 + ((-43 * r - 85 * g + 128 * b) >> 8));
         const uint8_t v = clamp8(128 + ((128 * r - 107 * g - 21 * b) >> 8));
-        lut_y2[i] = (uint16_t)(y | (y << 8));
+        lut_y[i] = y;
         lut_vu[i] = (uint16_t)(v | (u << 8));
     }
 }
@@ -76,55 +76,37 @@ void I_SetPallete_e32(const byte *pallete)
 static uint32_t stat_frames, stat_t0, stat_tics;
 #endif
 
-/* 120 source words -> 320 output pixels. Output pixel x shows source word floor(x * 3 / 8), i.e. every group of 3 words
- * (w0 w1 w2) becomes the 8 pixels  w0 w0 w0 w1 | w1 w1 w2 w2  = 4 luma halfwords  [w0 w0] [w0 w1] [w1 w1] [w2 w2]  and 4 chroma
- * halfwords  vu(w0) vu(w0) vu(w1) vu(w2)  (one V,U pair per 2 output pixels, taken from the left pixel). */
-#define SCALE_GROUPS (BOARD_LCD_WIDTH / 8u)
+/* 120 source words -> 320 output columns: column x shows source word floor(x * 3 / 8), so every 3 words (w0 w1 w2) become the 8 columns
+ * w0 w0 w0 w1 | w1 w1 w2 w2, with the colours of the even ones, w0 w0 w1 w2. Output row y shows source row y * 20 / 27.
+ * The planes are in the panel's order: column x is line 319 - x, from the top down. In bands of 32 rows, so that a line gets a whole
+ * line of the cache at a time; a word's column is made once and stored in the 2 or 3 lines that show it. */
+#define BAND 32u
 
-static inline __attribute__((always_inline)) void scale_row(const uint16_t *s, uint16_t *dy, uint16_t *dc, int luma, int chroma)
+static void convert_view(const uint16_t *src, unsigned width, uint8_t *py, uint8_t *pvu, unsigned pitch)
 {
-    for (unsigned g = 0; g < SCALE_GROUPS; g++, s += 3, dy += 4, dc += 4) {
-        const unsigned i0 = s[0] & 0xffu, i1 = s[1] & 0xffu, i2 = s[2] & 0xffu;
-        if (luma) {
-            const uint16_t y0 = lut_y2[i0], y1 = lut_y2[i1];
-            dy[0] = y0;
-            dy[1] = (uint16_t)((y0 & 0x00ffu) | (y1 & 0xff00u));
-            dy[2] = y1;
-            dy[3] = lut_y2[i2];
+    static const uint8_t first[3] = { 0, 3, 6 }, columns[3] = { 3, 3, 2 };
+    for (unsigned top = 0; top < BOARD_VIEW_HEIGHT; top += BAND) {
+        const unsigned rows = BOARD_VIEW_HEIGHT - top < BAND ? BOARD_VIEW_HEIGHT - top : BAND;       /* 32 or 24 */
+        unsigned at[BAND];
+        for (unsigned r = 0; r < rows; r++) at[r] = (top + r) * BOARD_DOOM_HEIGHT / BOARD_VIEW_HEIGHT * width;
+        for (unsigned w = 0; w < SRC_WORDS; w++) {
+            const uint16_t *s = src + w;
+            const unsigned x = w / 3 * 8 + first[w % 3], n = columns[w % 3];
+            uint32_t *dy = (uint32_t *)(py + (BOARD_LCD_WIDTH - 1 - x) * pitch + top);
+            uint32_t *dc = (uint32_t *)(pvu + (BOARD_LCD_WIDTH / 2 - 1 - (x + 1) / 2) * pitch + top);
+            for (unsigned r = 0; r < rows; r += 4) {
+                const unsigned a = s[at[r]] & 0xffu, b = s[at[r + 1]] & 0xffu, c = s[at[r + 2]] & 0xffu, d = s[at[r + 3]] & 0xffu;
+                const uint32_t luma = lut_y[a] | lut_y[b] << 8 | lut_y[c] << 16 | (uint32_t)lut_y[d] << 24;
+                const uint32_t chroma = lut_vu[a] | (uint32_t)lut_vu[c] << 16;
+                uint32_t *p = dy + r / 4;
+                p[0] = luma;
+                p -= pitch / 4;
+                p[0] = luma;
+                if (n == 3) p[-(int)(pitch / 4)] = luma;
+                dc[r / 4] = chroma;
+                if (w % 3 == 0) dc[(int)(r / 4) - (int)(pitch / 4)] = chroma;
+            }
         }
-        if (chroma) {
-            dc[0] = lut_vu[i0];
-            dc[1] = lut_vu[i0];
-            dc[2] = lut_vu[i1];
-            dc[3] = lut_vu[i2];
-        }
-    }
-}
-
-/* Output row dy shows source row dy * 20 / 27. Built once. */
-static uint8_t row_map[BOARD_VIEW_HEIGHT];
-static unsigned row_map_ready;
-
-static void convert_scaled(const uint16_t *src, unsigned width, uint8_t *py, uint8_t *pvu)
-{
-    if (!row_map_ready) {
-        for (unsigned y = 0; y < BOARD_VIEW_HEIGHT; y++) row_map[y] = (uint8_t)(y * BOARD_DOOM_HEIGHT / BOARD_VIEW_HEIGHT);
-        row_map_ready = 1;
-    }
-    unsigned prev = ~0u;
-    for (unsigned y = 0; y < BOARD_VIEW_HEIGHT; y++) {
-        const unsigned sy = row_map[y];
-        const unsigned oy = y + BOARD_ORIGIN_Y;                 /* even offset: y and oy have the same parity */
-        uint16_t *dy = (uint16_t *)(py + oy * BOARD_NV21_PITCH);
-        uint16_t *dc = (uint16_t *)(pvu + (oy >> 1) * BOARD_NV21_PITCH);
-        const uint16_t *s = src + sy * width;
-        const int chroma = !(oy & 1u);
-        if (sy == prev) {                                       /* same source row as the output row above: copy its luma */
-            memcpy(dy, (uint8_t *)dy - BOARD_NV21_PITCH, BOARD_LCD_WIDTH);
-            if (chroma) scale_row(s, 0, dc, 0, 1);
-        } else if (chroma) scale_row(s, dy, dc, 1, 1);
-        else scale_row(s, dy, 0, 1, 0);
-        prev = sy;
     }
 }
 
@@ -135,10 +117,10 @@ void I_FinishUpdate_e32(const byte *srcBuffer, const byte *pallete, const unsign
 
     const uint16_t *src = (const uint16_t *)srcBuffer;
     uint8_t *py, *pvu;
-    plat_planes(&py, &pvu);
+    const unsigned pitch = plat_view_planes(&py, &pvu);
     (void)height;
-    convert_scaled(src, width, py, pvu);
-    plat_present();
+    convert_view(src, width, py, pvu, pitch);
+    plat_view_present();
 
 #if DOOM_STATS
     stat_frames++;
