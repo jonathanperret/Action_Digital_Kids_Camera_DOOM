@@ -36,6 +36,10 @@ int main(void)
     plat_display_clear();
     plat_input_init();
     plat_load_wad();
+#if DOOM_WAD_SUMS
+    extern void plat_wad_sums(void);
+    plat_wad_sums();
+#endif
     plat_load_saves();
     plat_load_demo();
     plat_display_clear();

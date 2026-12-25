@@ -1,6 +1,9 @@
 # WAD
 
-What the camera plays is **`doom.wad`, all nine levels of the shareware episode** (4.2 MB), made by `make` in `firmware/` (`build/doom.wad`) from the two
+The game plays either of two files from the folder `APPS` of the memory card: **the original `doom1.wad`, untouched**, under that name or as `doom.wad`
+(next section), or the converted `doom.wad`.
+
+**`doom.wad` has all nine levels of the shareware episode** (4.2 MB). It is made by `make` in `firmware/` (`build/doom.wad`) from the two
 files here, and read from the folder `APPS` of the memory card.
 
 | | |
@@ -11,6 +14,18 @@ files here, and read from the folder `APPS` of the memory card.
 `doom1_gba.wad` was made once, on 2026-12-24, by GBADoom's converter: [github.com/doomhack/GBADoom](https://github.com/doomhack/GBADoom) at commit `4ea9f48`
 (`GbaWadUtil`, built with Homebrew's Qt 6), with the `gbadoom.wad` of commit `202996b` beside it: `GbaWadUtil -in shareware/doom1.wad -out doom1_gba.wad`.
 The converter's current version writes a format that this engine does not read.
+
+## The original, read on the camera
+
+[`firmware/port/wad_original.c`](../firmware/port/wad_original.c) does on the camera all that is described below: it finds out what each level needs, puts four of the
+level's tables in the engine's layout, and resamples the sounds. The few lumps that only GBADoom has (the lighter colours, some words of the menu, the red numbers;
+18 KB) are in the program ([`tools/wad_extras.py`](../tools/wad_extras.py)). It takes no more RAM for data than the converted file.
+
+Checked in the emulator on 2026-12-26: for all nine levels the same lumps are loaded, byte for byte, as from the converted file (`make WAD_SUMS=1`,
+[`tools/wad_sums.py`](../tools/wad_sums.py)); id's three recorded games go the same way at every step. The start takes 1.1 s instead of 0.3, a level about as
+long as before (0.16 to 0.26 s). Damaged files, 7000 made at random, were refused or loaded without harm in a build for the Mac that watches memory. **Not run on the camera yet.**
+
+Only the shareware episode, version 1.9 tried: the full game, DOOM II and files already converted by GBADoom are refused ("NOT SHAREWARE DOOM").
 
 ## `doom.wad`
 

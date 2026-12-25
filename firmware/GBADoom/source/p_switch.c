@@ -44,7 +44,8 @@
 
 
 
-static const switchlist_t alphSwitchList[] =
+/* Changed for the JT5295 port: not static, port/wad_original.c reads it. */
+const switchlist_t alphSwitchList[] =
 {
     // Doom shareware episode 1 switches
     {"SW1BRCOM",	"SW2BRCOM",	1},

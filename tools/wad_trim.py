@@ -61,16 +61,14 @@ def resample(blob, target):
     if fmt != 3 or rate <= target or count < 2:
         return blob
     pcm = blob[8:8 + count]
-    n = max(2, int(len(pcm) * target / rate))
+    n = max(2, len(pcm) * target // rate)
     out = bytearray(n)
-    step = (len(pcm) - 1) / (n - 1)
+    # In whole numbers, so that firmware/port/wad_original.c gives the same bytes.
     for i in range(n):
-        x = i * step
-        j = int(x)
-        f = x - j
+        j, part = divmod(i * (len(pcm) - 1), n - 1)
         a = pcm[j]
         b = pcm[min(j + 1, len(pcm) - 1)]
-        out[i] = int(a + (b - a) * f + 0.5)
+        out[i] = (2 * a * (n - 1) + 2 * (b - a) * part + n - 1) // (2 * (n - 1))
     return struct.pack('<HHI', 3, target, n) + bytes(out)
 
 

@@ -6,6 +6,8 @@
  * read once, at the start, and stays in place, since the engine keeps pointers into it; the rest is read by plat_load_map(), called by P_SetupLevel
  * between two maps, when nothing of the last map is in use any more.
  *
+ * The file may also be the original doom1.wad, exactly as id Software released it, under either name: wad_original.c then works out the same things here.
+ *
  * The engine sees an ordinary WAD, whose directory always has every lump, in the same order: those that are not loaded have no bytes.
  */
 #include <stdio.h>
@@ -14,12 +16,14 @@
 #include <platform.h>
 
 #include "plat.h"
+#include "wad_original.h"
 
 #define SECTOR      512u
-#define WAD_ROOM    (2240u * 1024u)     /* the largest map (E1M3) needs 2232 KB, directory included */
+#define WAD_ROOM    (2232u * 1024u)     /* the largest map (E1M3) needs 2228 KB, directory included */
 #define TABLE_ROOM  (24u * 1024u)
 #define PIECE       (32u * 1024u)       /* between two pieces USB, the watchdog and the speaker are served */
 #define WAD_FILE    "APPS/doom.wad"
+#define WAD_FILE_2  "APPS/doom1.wad"    /* if the first is not there: the original's own name */
 
 struct head  { char magic[8]; uint32_t lumps, groups, tables, crc, room, length; };
 struct group { uint32_t sector, sectors, maps, crc; };
@@ -29,10 +33,12 @@ struct entry { int32_t position, size; char name[8]; };     /* of an ordinary WA
 /* None of it is cleared at the start: it is filled before it is read. */
 static unsigned char wad[WAD_ROOM] __attribute__((section(".noinit"), aligned(32)));
 static unsigned char tables[TABLE_ROOM] __attribute__((section(".noinit"), aligned(32)));
+typedef char work_fits[TABLE_ROOM >= WAD_ORIGINAL_WORK ? 1 : -1];     /* the tables of the one kind of file, or the work of the other */
 static uint32_t first_sector[SECTOR / 4u] __attribute__((aligned(32)));
 static uint32_t group_at[256];                              /* where each group is in the buffer, 0: not there */
 static uint32_t always_end;
 static int loaded_map;
+static int original;                                        /* the file is id Software's own */
 const unsigned char *const doom_iwad = wad;
 const unsigned int doom_iwad_len = WAD_ROOM;
 
@@ -95,6 +101,7 @@ static int32_t read_groups(uint32_t maps, int always, uint32_t at, uint32_t *byt
 /* The directory of what is in the buffer. */
 static void write_directory(void)
 {
+    if (original) return;       /* done already */
     struct entry *entry = (struct entry *)(wad + 16);
     const uint32_t header[3] = { 0x44415749u /* IWAD */, HEAD->lumps, 16u };
     memcpy(wad, header, sizeof header);
@@ -110,14 +117,22 @@ static int open_file(void)
 {
     int e = platform_card_mount();
     if (e) return e;
-    return platform_file_open(WAD_FILE);
+    e = platform_file_open(WAD_FILE);
+    return e == PLATFORM_CARD_NOT_FOUND ? platform_file_open(WAD_FILE_2) : e;
 }
 
 static int read_start(void)
 {
     int e = open_file();
     if (e) return e;
-    if (platform_file_read(first_sector, SECTOR) != (int32_t)SECTOR || memcmp(HEAD->magic, "DOOMEP1", 8)) return PLATFORM_CARD_WRONG;
+    if (platform_file_read(first_sector, SECTOR) != (int32_t)SECTOR) return PLATFORM_CARD_WRONG;
+    original = !memcmp(first_sector, "IWAD", 4);
+    if (original) {
+        e = wad_original_open(wad, WAD_ROOM, tables);
+        always_end = e < 0 ? 0 : (uint32_t)e;
+        return e < 0 ? e : 0;
+    }
+    if (memcmp(HEAD->magic, "DOOMEP1", 8)) return PLATFORM_CARD_WRONG;
     if (HEAD->room + SECTOR * 2u + HEAD->lumps * sizeof(struct entry) > WAD_ROOM || HEAD->tables > TABLE_ROOM || HEAD->groups > 254u
         || HEAD->length != platform_file_length()) return PLATFORM_CARD_WRONG;
     e = read_at(SECTOR, tables, HEAD->tables, HEAD->crc);
@@ -134,6 +149,11 @@ static int read_map(int map, uint32_t *bytes)
 {
     int e = open_file();
     if (e) return e;
+    if (original) {
+        e = wad_original_load(map);
+        *bytes = e < 0 ? 0 : (uint32_t)e - always_end;
+        return e < 0 ? e : 0;
+    }
     const int32_t end = read_groups(1u << (map - 1), 0, always_end, bytes);
     return end < 0 ? end : 0;
 }
@@ -142,7 +162,8 @@ static int read_map(int map, uint32_t *bytes)
 static void wait_for_card(int e)
 {
     const char *what = e == PLATFORM_CARD_NONE ? "NO MEMORY CARD" : e == PLATFORM_CARD_UNREADABLE ? "CARD NOT READABLE"
-                     : e == PLATFORM_CARD_NOT_FOUND ? "DOOM.WAD MISSING" : e == PLATFORM_CARD_WRONG ? "WRONG DOOM.WAD" : "CARD READ ERROR";
+                     : e == PLATFORM_CARD_NOT_FOUND ? "DOOM.WAD MISSING" : e == PLATFORM_CARD_WRONG ? "WRONG DOOM.WAD"
+                     : e == WAD_OTHER_GAME ? "NOT SHAREWARE DOOM" : e == WAD_TOO_LARGE ? "DOOM.WAD TOO LARGE" : "CARD READ ERROR";
     printf("%s: %s (%d)\n", WAD_FILE, what, e);
     platform_card_unmount();
     const uint32_t t0 = plat_ms();
@@ -162,7 +183,8 @@ void plat_load_wad(void)
     int e;
     while ((e = read_start()) != 0) wait_for_card(e);
     write_directory();
-    printf("%s: %u lumps; %u bytes always loaded, in %u ms\n", WAD_FILE, (unsigned)HEAD->lumps, (unsigned)always_end, (unsigned)(plat_ms() - t0));
+    printf("%s: %u lumps; %u bytes always loaded, in %u ms\n", original ? "original WAD" : "converted WAD", (unsigned)((const uint32_t *)wad)[1],
+           (unsigned)always_end, (unsigned)(plat_ms() - t0));
 }
 
 void plat_load_map(int map)
@@ -183,3 +205,20 @@ void plat_load_map(int map)
     loaded_map = map;
     printf("E1M%d: %u bytes read in %u ms\n", map, (unsigned)bytes, (unsigned)(plat_ms() - t0));
 }
+
+#if DOOM_WAD_SUMS
+/* For tests (make WAD_SUMS=1): what is loaded for each map. tools/wad_sums.py compares it with the same of another file. */
+void plat_wad_sums(void)
+{
+    for (int map = 1; map <= 9; map++) {
+        plat_load_map(map);
+        const struct entry *entry = (const struct entry *)(wad + 16);
+        for (uint32_t i = 0; i < ((const uint32_t *)wad)[1]; i++) {
+            if (!entry[i].size) continue;
+            printf("SUM %d %.8s %d %08x\n", map, entry[i].name, (int)entry[i].size, (unsigned)crc32(&wad[entry[i].position], entry[i].size));
+            plat_poll();
+        }
+    }
+    printf("SUM end\n");
+}
+#endif
