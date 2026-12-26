@@ -10,7 +10,7 @@ functions in `firmware/port/`:
 | File | What it does |
 |---|---|
 | `main.c` | the only part linked into the runtime window; starts USB, loads the overlay (SPI boot), clears the engine's state, loads the WAD, starts the engine |
-| `plat.c`, `plat_video.h` | polling of everything the SDK needs polled, the NV21 planes, the boot/error text screen, the message box drawn over the game |
+| `plat.c`, `plat_video.h` | polling of everything the SDK needs polled, the game's pictures and the NV21 planes of the boot/error text screen, the message box drawn over the game |
 | `i_system_jt5295.c` | video (palette -> NV21, cropped or scaled per board), 35 Hz time base, key-event posting (`plat_post_keys`), `I_Error`, the engine's static zone |
 | `input_action.c`, `input_silvergear.c` (+ `plat_input.h`) | the key mapping of each board: exactly one is built (`BOARD_TAG` in the Makefile) |
 | `doom_print.c` (+ `plat_print.h`) | Silvergear: print the current frame on the thermal printer; a stub where `BOARD_HAS_PRINTER` is 0 |

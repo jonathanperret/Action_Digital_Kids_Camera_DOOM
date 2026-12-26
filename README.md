@@ -62,7 +62,8 @@ reading and writing addresses and, importantly, executing code over USB. See [do
   (see [Controls](#controls))
 * **Silvergear: print the screen** on its built-in thermal printer with the PRINT key (see [Printing](#printing-silvergear))
 * **Correct colours and orientation** from a cold start: the engine's 8-bit palette frame goes through two 256-entry lookup
-  tables straight into the NV21 planes the display DMA wants, no RGB565 detour
+  tables straight into the NV21 planes the display DMA wants, no RGB565 detour; on the print camera the screen's hardware takes the frame's colour
+  numbers and the palette as they are
 * WAD from the **SD card**, sent **over USB** for development, or **packed inside the firmware image** when there is no card
 * Flashing and full recovery over USB, no soldering or disassembly required (Vision; the Silvergear has to be opened once to force
   the BootROM, see [Flashing](#flashing))

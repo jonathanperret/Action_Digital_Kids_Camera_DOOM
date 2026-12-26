@@ -48,6 +48,9 @@ state moves to the codec bank (`LAYOUT=flat`). The extra bank then holds about 7
 
 ## Display
 
+On the print camera (211646) the game's pictures take another way since 2026-12-26: colour numbers, which the compositor looks up in its own palette
+(`platform_screen_colours_turned`). What follows is the older cameras' way, and that of the text screens.
+
 The ILI9225G is not driven pixel by pixel. The path is the stock firmware's:
 
 ```
@@ -122,8 +125,8 @@ temperature index of 65. It moves the paper **one half-row per motor step** and 
 does no display work while the head runs. The LCD stays alive during a print (verified by the SDK's printer demo); the shared pads are
 the UART TX route (PA7), which the driver releases when it shuts down.
 
-**Scaling.** The panel is 320x240 and the engine renders 240x160 with every pixel doubled, so there are only 120 distinct columns. `convert_scaled` in
-`port/i_system_jt5295.c` maps 3 source words to 8 output pixels (`w0 w0 w0 w1 | w1 w1 w2 w2`: four luma halfwords and four V,U pairs, the pair taken
-from the left pixel) and 20 source rows to 27 output rows (216 rows, 12 black rows above and below; the 1.35 vertical factor is 1.3 % off the exact
-aspect ratio and keeps every row offset even for the half-resolution chroma). An output row that shows the same source row as the one above is a
-`memcpy` of its luma. It costs no measurable frame rate (35 fps).
+**Scaling.** The panel is 320x240 and the engine renders 240x160. The 3D view has every pixel doubled, but the menus, the messages and the status bar use
+all 240 columns. `convert_view` in `port/i_system_jt5295.c` makes 8 output pixels of 6 source columns (`a a b c | d d e f`) and 27 output rows of 20
+source rows (216 rows, 12 black rows above and below; the 1.35 vertical factor is 1.3 % off the exact aspect ratio). The output is colour numbers in the panel's own
+order, and the palette goes to the screen's hardware with each picture. Until 2026-12-26 it was NV21, of every other column only and one colour for four pixels,
+which blurred the text.

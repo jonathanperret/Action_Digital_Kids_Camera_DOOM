@@ -51,62 +51,75 @@ void I_ClearWindow_e32(void)      { memset(framebuffer, 0, sizeof framebuffer); 
 
 /* ------------------------------------------------------------------ palette -> luma / chroma tables */
 
-static uint8_t lut_y[256];       /* luma */
-static uint16_t lut_vu[256];     /* V in the low byte, U in the high byte (this panel's NV21 is V,U) */
+static uint32_t palette[256];    /* as the screen's hardware takes it */
 static const byte *lut_source;
+static uint8_t last;             /* the number of the colour nearest to that of 255 */
 
-static inline uint8_t clamp8(int v) { return (uint8_t)(v < 0 ? 0 : v > 255 ? 255 : v); }
+/* The number of the palette's colour nearest to this one, but not 255 (see convert_view). */
+uint8_t plat_nearest(int r, int g, int b)
+{
+    unsigned best = 0;
+    int least = 1 << 30;
+    for (unsigned i = 0; i < 255; i++) {
+        const int dr = lut_source[i * 3] - r, dg = lut_source[i * 3 + 1] - g, db = lut_source[i * 3 + 2] - b;
+        const int d = dr * dr + dg * dg + db * db;
+        if (d < least) { least = d; best = i; }
+    }
+    return (uint8_t)best;
+}
 
 void I_SetPallete_e32(const byte *pallete)
 {
     if (!pallete) return;
     lut_source = pallete;
-    for (unsigned i = 0; i < 256; i++) {
-        const int r = pallete[i * 3 + 0], g = pallete[i * 3 + 1], b = pallete[i * 3 + 2];
-        /* full-range BT.601 */
-        const uint8_t y = clamp8((77 * r + 150 * g + 29 * b) >> 8);
-        const uint8_t u = clamp8(128 + ((-43 * r - 85 * g + 128 * b) >> 8));
-        const uint8_t v = clamp8(128 + ((128 * r - 107 * g - 21 * b) >> 8));
-        lut_y[i] = y;
-        lut_vu[i] = (uint16_t)(v | (u << 8));
-    }
+    for (unsigned i = 0; i < 256; i++) palette[i] = PLATFORM_COLOUR(pallete[i * 3 + 0], pallete[i * 3 + 1], pallete[i * 3 + 2]);
+    last = plat_nearest(pallete[255 * 3], pallete[255 * 3 + 1], pallete[255 * 3 + 2]);
 }
 
 #if DOOM_STATS
 static uint32_t stat_frames, stat_t0, stat_tics;
 #endif
 
-/* 120 source words -> 320 output columns: column x shows source word floor(x * 3 / 8), so every 3 words (w0 w1 w2) become the 8 columns
- * w0 w0 w0 w1 | w1 w1 w2 w2, with the colours of the even ones, w0 w0 w1 w2. Output row y shows source row y * 20 / 27.
- * The planes are in the panel's order: column x is line 319 - x, from the top down. In bands of 32 rows, so that a line gets a whole
- * line of the cache at a time; a word's column is made once and stored in the 2 or 3 lines that show it. */
-#define BAND 32u
-
-static void convert_view(const uint16_t *src, unsigned width, uint8_t *py, uint8_t *pvu, unsigned pitch)
+/* 240 source columns -> 320 output columns: column x shows source column floor(x * 3 / 4), so every 3 words (two columns each, a b | c d | e f) become the 8
+ * columns a a b c | d d e f. Output row y shows source row floor(y * 20 / 27).
+ * The picture is colour numbers in the panel's order: column x is line 319 - x, from the top down. Number 255 in every fourth row would start a run of
+ * equal pixels (platform.h): `last` stands for it there.
+ * Most of the time goes to the cache (8 KB, 2 ways, lines of 16 bytes), so whole lines are written, and the 160 source rows stay in it from a word to the next.
+ * 27 words of output, 108 rows, come from 80 source rows: `from` has where each row's is, in bytes. */
+static void __attribute__((noinline, optimize("O2"))) convert_view(const uint16_t *src, uint8_t *to)
 {
-    static const uint8_t first[3] = { 0, 3, 6 }, columns[3] = { 3, 3, 2 };
-    for (unsigned top = 0; top < BOARD_VIEW_HEIGHT; top += BAND) {
-        const unsigned rows = BOARD_VIEW_HEIGHT - top < BAND ? BOARD_VIEW_HEIGHT - top : BAND;       /* 32 or 24 */
-        unsigned at[BAND];
-        for (unsigned r = 0; r < rows; r++) at[r] = (top + r) * BOARD_DOOM_HEIGHT / BOARD_VIEW_HEIGHT * width;
-        for (unsigned w = 0; w < SRC_WORDS; w++) {
-            const uint16_t *s = src + w;
-            const unsigned x = w / 3 * 8 + first[w % 3], n = columns[w % 3];
-            uint32_t *dy = (uint32_t *)(py + (BOARD_LCD_WIDTH - 1 - x) * pitch + top);
-            uint32_t *dc = (uint32_t *)(pvu + (BOARD_LCD_WIDTH / 2 - 1 - (x + 1) / 2) * pitch + top);
-            for (unsigned r = 0; r < rows; r += 4) {
-                const unsigned a = s[at[r]] & 0xffu, b = s[at[r + 1]] & 0xffu, c = s[at[r + 2]] & 0xffu, d = s[at[r + 3]] & 0xffu;
-                const uint32_t luma = lut_y[a] | lut_y[b] << 8 | lut_y[c] << 16 | (uint32_t)lut_y[d] << 24;
-                const uint32_t chroma = lut_vu[a] | (uint32_t)lut_vu[c] << 16;
-                uint32_t *p = dy + r / 4;
-                p[0] = luma;
-                p -= pitch / 4;
-                p[0] = luma;
-                if (n == 3) p[-(int)(pitch / 4)] = luma;
-                dc[r / 4] = chroma;
-                if (w % 3 == 0) dc[(int)(r / 4) - (int)(pitch / 4)] = chroma;
+    enum { LINE = BOARD_VIEW_HEIGHT / 4 };      /* words */
+    _Static_assert(BOARD_DOOM_HEIGHT == 160 && BOARD_VIEW_HEIGHT == 216, "the steps below");
+    static uint16_t from[27 * 4];
+    if (!from[27 * 4 - 1])
+        for (unsigned r = 0; r < 27 * 4; r++) from[r] = (uint16_t)(r * 20 / 27 * SRC_WORDS * sizeof *src);
+    const uint32_t mark = 0xff000000u, low = 0x00ff00ffu, instead = (uint32_t)last << 24;
+    uint32_t *line = (uint32_t *)to + (BOARD_LCD_WIDTH - 1) * LINE;     /* of the word's first column */
+    for (unsigned w = 0, which = 0; w < SRC_WORDS; w++) {
+        /* its left pixel goes to l0 and l1, the right one to r0 and r1: three lines, or two for every third word */
+        uint32_t *l0 = line, *l1 = which == 0 ? line - LINE : line;
+        uint32_t *r0 = which == 0 ? line - 2 * LINE : line - LINE, *r1 = which == 1 ? line - 2 * LINE : r0;
+        line -= which == 2 ? 2 * LINE : 3 * LINE;
+        which = which == 2 ? 0 : which + 1;
+        const byte *s = (const byte *)(src + w);
+#define ROW(n) (*(const uint16_t *)(const void *)(s + f[n]))
+        for (unsigned half = 0; half < 2; half++) {
+            const uint16_t *f = from;
+            for (unsigned r = 0; r < 27; r++, f += 4) {
+                const uint32_t ac = ROW(0) | (uint32_t)ROW(2) << 16, bd = ROW(1) | (uint32_t)ROW(3) << 16;
+                uint32_t left = (ac & low) | (bd & low) << 8, right = (ac >> 8 & low) | (bd & ~low);
+                if (__builtin_expect((left | right) >= mark, 0)) {      /* one of them may be */
+                    if (left >= mark) left = (left & ~mark) | instead;
+                    if (right >= mark) right = (right & ~mark) | instead;
+                }
+                *l0++ = left;
+                *l1++ = left;
+                *r0++ = right;
+                *r1++ = right;
             }
+            s += 80 * SRC_WORDS * sizeof *src;
         }
+#undef ROW
     }
 }
 
@@ -116,11 +129,10 @@ void I_FinishUpdate_e32(const byte *srcBuffer, const byte *pallete, const unsign
     if (pallete && pallete != lut_source) I_SetPallete_e32(pallete);
 
     const uint16_t *src = (const uint16_t *)srcBuffer;
-    uint8_t *py, *pvu;
-    const unsigned pitch = plat_view_planes(&py, &pvu);
     (void)height;
-    convert_view(src, width, py, pvu, pitch);
-    plat_view_present();
+    (void)width;
+    convert_view(src, plat_view());
+    plat_view_present(palette);
 
 #if DOOM_STATS
     stat_frames++;

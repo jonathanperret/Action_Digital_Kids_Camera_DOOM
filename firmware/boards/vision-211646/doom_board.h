@@ -12,9 +12,8 @@
 /* The display DMA wants NV21 planes with a 32-byte aligned pitch: 320 qualifies as it is. */
 #define BOARD_NV21_PITCH  320u
 
-/* GBADoom renders 240x160, but only as 120 distinct columns (every pixel is doubled in the engine's frame buffer).
- * They are scaled to 320x216 (8 output pixels per 3 source columns, 27 output rows per 20 source rows: 1.35x vertically,
- * 1.3% off the exact aspect ratio, so every row offset stays even for the NV21 chroma rows) and centred with 12 black rows above and below. */
+/* GBADoom renders 240x160 (the 3D view as 120 columns, each doubled), scaled to 320x216: 4 output pixels per 3 source columns, 27 output rows per 20 source
+ * rows, 1.35x vertically, 1.3% off the exact aspect ratio; centred with 12 black rows above and below. */
 #define BOARD_DOOM_WIDTH  240u
 #define BOARD_DOOM_HEIGHT 160u
 #define BOARD_VIEW_HEIGHT 216u

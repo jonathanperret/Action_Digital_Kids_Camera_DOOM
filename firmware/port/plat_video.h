@@ -2,8 +2,10 @@
 #define PLAT_VIDEO_H
 #include <stdint.h>
 void plat_planes(uint8_t **y, uint8_t **vu);     /* the planes to draw the next picture in */
-/* The game's pictures, without tearing: the BOARD_VIEW_HEIGHT rows from BOARD_ORIGIN_Y, in the panel's order (platform_screen_planes_turned). */
-unsigned plat_view_planes(uint8_t **y, uint8_t **vu);     /* the bytes from a line to the next */
-int plat_view_present(void);
+/* The game's pictures, without tearing: the BOARD_VIEW_HEIGHT rows from BOARD_ORIGIN_Y, colour numbers in the panel's order
+ * (platform_screen_colours_turned), BOARD_VIEW_HEIGHT bytes from a line to the next. */
+uint8_t *plat_view(void);
+int plat_view_present(const uint32_t palette[256]);
+uint8_t plat_nearest(int r, int g, int b);      /* the number of the nearest colour */
 int plat_present(void);   /* 1 = frame queued, 0 = dropped (display busy for 100 ms) */
 #endif
