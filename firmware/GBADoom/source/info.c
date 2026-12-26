@@ -27,9 +27,9 @@
  *  02111-1307, USA.
  *
  * DESCRIPTION:
- *  Sprite names, the action functions, and loading the dehackable
- *  tables (states, things, weapons, misc values and text) from the WAD.
- *  Their default data is in GbaWadUtil (tools/GbaWadUtil/infotables.cpp).
+ *  Sprite names, the action functions, and the dehackable text. The
+ *  dehackable tables (states, things, weapons, misc values) are in
+ *  infotables.c.
  *
  *-----------------------------------------------------------------------------
  */
@@ -93,35 +93,21 @@ const actionf_t actions[NUMACTIONS] =
 // ********************************************************************
 // The dehackable tables
 // ********************************************************************
-// GbaWadUtil writes the states, things, weapons, misc values and
-// DeHackEd text to the WAD, with any DeHackEd patches applied. They are
-// used in place, from ROM on the GBA.
+/* Changed for the JT5295 port: they are in the program (infotables.c), not in lumps that GbaWadUtil writes. */
 
-static const void* P_InfoLump(const char* name, int size)
+const char* const deh_texts[NUMTEXTS] =
 {
-    int lump = W_GetNumForName(name);
-
-    if(W_LumpLength(lump) != size)
-        I_Error("P_InitInfoTables: %s is %d bytes, not %d.\nRebuild the WAD with this GbaWadUtil.", name, W_LumpLength(lump), size);
-
-    return W_CacheLumpNum(lump);
-}
+#define INFO_TEXT(id, text) text,
+    DEH_TEXTS(INFO_TEXT)
+#undef INFO_TEXT
+};
 
 void P_InitInfoTables(void)
 {
-    states = P_InfoLump("GBASTATE", sizeof(state_t) * NUMSTATES);
-    mobjinfo = P_InfoLump("GBAMOBJ", sizeof(mobjinfo_t) * NUMMOBJTYPES);
-    weaponinfo = P_InfoLump("GBAWEAP", sizeof(weaponinfo_t) * NUMWEAPONS);
-    miscinfo = P_InfoLump("GBAMISC", sizeof(miscinfo_t));
-
-    // An offset to each string, then the strings.
-    int lump = W_GetNumForName("GBATEXT");
-    const unsigned int* text = W_CacheLumpNum(lump);
-
-    if(W_LumpLength(lump) < (int)sizeof(*text) * NUMTEXTS || text[0] != sizeof(*text) * NUMTEXTS)
-        I_Error("P_InitInfoTables: GBATEXT doesn't have %d strings.\nRebuild the WAD with this GbaWadUtil.", NUMTEXTS);
-
-    _g->text = text;
+    states = defaultStates;
+    mobjinfo = defaultMobjinfo;
+    weaponinfo = defaultWeaponinfo;
+    miscinfo = &defaultMiscinfo;
 
     for (int i = 0; i < NUMMOBJTYPES; i++)
         if (mobjinfo[i].radius > _g->maxthingradius)

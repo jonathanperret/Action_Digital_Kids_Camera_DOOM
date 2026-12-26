@@ -48,7 +48,7 @@
 
 // Lump order in a map WAD: each map needs a couple of lumps
 // to provide a complete scene geometry description.
-// GbaWadUtil removes VERTEXES (lines and segs carry their own
+// GbaWadUtil (port/wad.c on the JT5295) removes VERTEXES (lines and segs carry their own
 // coordinates), so there is no ML_VERTEXES.
 enum {
   ML_LABEL,             // A separator, name, ExMx or MAPxx

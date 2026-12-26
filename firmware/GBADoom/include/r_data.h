@@ -91,7 +91,7 @@ int R_FlatNumForName (const char* name);   // killough -- const added
 int R_CheckTextureNumForName (const char *name);
 
 const texture_t* R_GetTexture(int texture);
-void R_LoadMapColumns(const char* map);
+void R_LoadMapColumns(void);
 int R_LoadTextureByName(const char* tex_name);
 
 

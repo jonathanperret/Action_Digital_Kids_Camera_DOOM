@@ -262,15 +262,12 @@ int newpal;
 //info.c
 //******************************************************************************
 
-//The dehackable tables, in the WAD (P_InitInfoTables). Use them through
+//The dehackable tables, in infotables.c (P_InitInfoTables). Use them through
 //the states, mobjinfo, weaponinfo and miscinfo macros below.
 const state_t* states;
 const mobjinfo_t* mobjinfo;
 const weaponinfo_t* weaponinfo;
 const miscinfo_t* miscinfo;
-
-//GBATEXT: offsets from its start to each textnum_t's string (D_TEXT).
-const unsigned int* text;
 
 //The largest radius in mobjinfo, for P_PathTraverse.
 fixed_t maxthingradius;

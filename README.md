@@ -1,22 +1,22 @@
 # DOOM on two Action digital camera's for kids
 
-> **This branch, `upstream-2026`, builds for one camera: the Vision Print Camera 211646.** The engine is GBADoom at commit
+> **This branch, `doom1-wad`, builds for one camera: the Vision Print Camera 211646.** The engine is GBADoom at commit
 > [`7763f5f`](https://github.com/doomhack/GBADoom/commit/7763f5f), drawing the screen's 320 x 240 one to one: DOOM's original status bar of 320 x 32, and above it a 3D
 > view of 320 x 208 (160 columns two pixels wide) with a vertical projection of 192, which has DOOM's intended 4:3 proportions. The title, the menus, the intermission and
 > the end screens are DOOM's own 320 x 200, centred. The game is C, but nothing under it is: start-up, clock,
 > screen, sound, keys, USB link, heap and the way back to the launcher are the Rust library `rust-sdk/doom-platform` of
 > [vision-print-cam](https://github.com/jonathanperret/vision-print-cam), through its one header, `platform.h`.
 >
-> The game data, all nine levels of the shareware episode, is `APPS/doom.wad` on the memory card, read a level at a time
-> ([wad/README.md](wad/README.md)); saved games and settings are in `APPS/doom.sav`, in the format of the earlier branches. The program runs from RAM. No recorded games, and the original
-> `doom1.wad` is not read on the camera.
+> The game data is id Software's own `doom1.wad`, the shareware episode, in the folder `APPS` of the memory card: the program converts it to what the engine reads, a level
+> at a time ([wad/README.md](wad/README.md)). Saved games and settings are in `APPS/doom.sav`, in the format of the earlier branches. The program runs from RAM. No recorded games.
 >
-> To build both files: `make -C doom/image` in vision-print-cam, or `make VPC=/path/to/vision-print-cam PREFIX=/path/to/the/C/compiler` in `firmware/`.
+> To build it: `make -C doom/image` in vision-print-cam, or `make VPC=/path/to/vision-print-cam PREFIX=/path/to/the/C/compiler` in `firmware/`.
 > `make BENCH=1` times six fixed views (`firmware/port/bench.c`); `make TOUR=5` plays through the nine levels by itself (`firmware/port/tour.c`);
+> `make check` runs the loader of `doom1.wad` on the computer, damaged files included, under the address sanitizer;
 > [tools/view_tables.py](tools/view_tables.py) makes the renderer's tables for the size of the view.
 >
 > The two cameras below, which need the C SDK, are on the other branches; the rest of this page, `docs/`, and the
-> scripts of `tools/` that launch, install or talk to those builds (all but `pack_upstream.py`, `wad_trim.py`, `view_tables.py`, `music/`, `e1maps/` and
+> scripts of `tools/` that launch, install or talk to those builds (all but `view_tables.py`, `music/` and
 > `tests/`) are about them. `tools/camtest.py` of vision-print-cam presses the keys and takes pictures of the screen here.
 
 <img src="images/doom-ingame-on-hardware.jpg" width="440" alt="DOOM running on both cameras">
@@ -199,7 +199,7 @@ board); the Vision keeps everything in the runtime window so that its SPI image 
 scaling, text layout, button timing, print on/off) are in `firmware/boards/<board>/doom_board.h`; the SDK's own board file is
 `boards/<board>/board.h` of the SDK (a different name on purpose: both are on the include path).
 
-The WAD is built from the reference port's processed E1M1 WAD with [`tools/wad_trim.py`](tools/wad_trim.py); the result,
+The WAD is built from the reference port's processed E1M1 WAD with `tools/wad_trim.py`; the result,
 `wad/doom1_e1m1.wad`, is in the repository.
 
 ---

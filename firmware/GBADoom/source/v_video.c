@@ -144,7 +144,7 @@ void V_ClearBands(void)
     V_FillRect(0, from, SCREENWIDTH * 2, SCREENHEIGHT - from, 0);
 }
 
-/* Changed for the JT5295 port: full-screen pictures are Doom's own patches of 320 x 200 (tools/pack_upstream.py), not GbaWadUtil's 240 x 160.
+/* Changed for the JT5295 port: full-screen pictures are Doom's own patches of 320 x 200 (port/wad.c), not GbaWadUtil's 240 x 160.
  * The rows above and below are black. */
 void V_DrawRawPage(int lump)
 {
@@ -164,7 +164,7 @@ void V_SetPalette(int pal)
 }
 
 //Select the GBAPAL palettes for a gamma level (Doom's gammatable,
-//applied by GbaWadUtil).
+//applied by port/wad_convert.c).
 void V_SetPalLump(int index)
 {
     if(index < 0)

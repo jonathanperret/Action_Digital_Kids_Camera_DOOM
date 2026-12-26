@@ -1,7 +1,7 @@
 # DOOM for the Vision Print Camera 211646 (Action, AppoTech JT5295, OpenRISC).
 #
-#   make          build/doom.wad, the game data for the memory card;
-#                 build/doom.elf, the program; build/doom-linked.elf, the same with its symbols
+#   make          build/doom.elf, the program; build/doom-linked.elf, the same with its symbols
+#   make check    runs the loader of the game data (port/wad.c) on this computer, under the address sanitizer: needs clang, and VPC only
 #   make clean
 #
 # Needs, all with defaults and all given by doom/image/Makefile of vision-print-cam:
@@ -50,8 +50,9 @@ CFLAGS := $(EXTRA_CFLAGS) -g -O2 -std=gnu23 -mappotech -fno-delayed-branch -fno-
     -Wno-switch-outside-range -Wno-unused -Wno-sign-compare -Wno-incompatible-pointer-types -Wno-implicit-fallthrough \
     -Wno-missing-field-initializers -Wno-old-style-declaration -Wno-enum-conversion -Wno-uninitialized -Wno-maybe-uninitialized -Wno-switch -Wno-unused-parameter -Wno-array-bounds -Wno-stringop-overflow -DDOOM_STATS=$(DOOM_STATS) -DDOOM_TOUR=$(TOUR) -DDOOM_BENCH=$(BENCH) $(if $(BENCH_SPOTS),"-DBENCH_SPOTS=$(BENCH_SPOTS)") '-DSCREENPITCH=($(ROW)/2)'
 
-.PHONY: all clean FORCE
-all: $(BUILD)/doom.elf $(BUILD)/doom.wad
+COMMA := ,
+.PHONY: all check clean FORCE
+all: $(BUILD)/doom.elf
 FORCE:
 
 $(BUILD)/doom.elf: $(BUILD)/doom-linked.elf $(THUMBNAIL)
@@ -83,11 +84,14 @@ $(SMALL:%=$(BUILD)/doom/%.c.o): CFLAGS += -Os
 $(BUILD)/doom:
 	mkdir -p $@
 
-# The converter needs Qt, so what it makes is kept in wad/ (wad/README.md).
-CONVERTED := ../wad/doom1_converted.wad
-PACK      := ../tools/pack_upstream.py
-$(BUILD)/doom.wad: $(PACK) ../tools/wad_trim.py $(CONVERTED) $(MUSIC_WAD) $(GBA)/include/info.h $(GBA)/source/info.c $(GBA)/include/sounds.h $(GBA)/source/sounds.c | $(BUILD)/doom
-	python3 $(PACK) --converted $(CONVERTED) --raw $(MUSIC_WAD) --engine $(GBA) --out $@
+# The checksums are those of the original doom1.wad: what the engine gets for each map, which a change of the loader that is meant to load the same keeps.
+check: | $(BUILD)/doom
+	clang -std=gnu23 -g -O1 -fsanitize=address,undefined -fno-sanitize-recover=undefined -w '-Dsection(name)=unused' -I$(GBA)/include -I$(PORT) \
+	    -Iboards/vision-211646 -I$(PLATFORM) '-DSCREENPITCH=($(ROW)/2)' -DDOOM_STATS=0 -DDOOM_TOUR=0 -DDOOM_BENCH=0 -Wl,$(if $(filter Darwin,$(shell uname)),-dead_strip$(COMMA)-undefined$(COMMA)dynamic_lookup,--gc-sections$(COMMA)--unresolved-symbols=ignore-all) \
+	    -ffunction-sections -fdata-sections ../tools/tests/wad_host.c $(PORT)/wad.c $(PORT)/wad_convert.c \
+	    $(GBA)/source/infotables.c $(GBA)/source/info.c $(GBA)/source/p_spec.c $(GBA)/source/p_switch.c -o $(BUILD)/wad_host
+	$(BUILD)/wad_host $(MUSIC_WAD) | grep -o '^  [0-9a-f]*' | diff - ../tools/tests/wad_host.expected
+	$(BUILD)/wad_host $(MUSIC_WAD) --damage 200
 
 clean:
 	rm -rf $(BUILD)

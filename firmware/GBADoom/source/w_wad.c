@@ -278,7 +278,7 @@ static const void* PUREFUNC W_GetLumpPtr(int lump)
 const void* PUREFUNC W_CacheLumpNum(int lump)
 {
 #if defined(DOOM_STATS) && DOOM_STATS
-    /* Changed for the JT5295 port: tools/wad_trim.py empties lumps the map should not need. Say so (once per lump) if the
+    /* Changed for the JT5295 port: port/wad.c leaves lumps that the map should not need without data. Say so (once per lump) if the
      * engine asks for one anyway, so a trimming mistake shows up in the log instead of as a visual glitch. */
     static unsigned char reported[4096 / 8];
     const filelump_t* l = FindLumpByNum(lump);

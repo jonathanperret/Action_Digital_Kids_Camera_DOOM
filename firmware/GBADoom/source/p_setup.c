@@ -352,8 +352,7 @@ void P_SetupLevel(int episode, int map)
         P_FreeLevelData();
         plat_load_map(map);
         loaded_map = map;
-        lsnprintf(lumpname, sizeof(lumpname), "E%dM%d", episode, map);
-        R_LoadMapColumns(lumpname);
+        R_LoadMapColumns();
     }
 
     S_Start();

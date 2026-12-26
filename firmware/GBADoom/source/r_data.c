@@ -82,18 +82,12 @@ typedef struct
 
 static const byte* texcols;
 
-/* Changed for the JT5295 port: the wall columns of the map just read from the card (tools/pack_upstream.py), in place of COLPOOL and TEXCOLS. */
-void R_LoadMapColumns(const char* map)
+/* Changed for the JT5295 port: port/wad.c composes the walls of each map while it loads the map. */
+void R_LoadMapColumns(void)
 {
-    char name[9];
-
-    lsnprintf(name, sizeof(name), "COLS%s", map);
-    texcols = W_CacheLumpName(name);
-    lsnprintf(name, sizeof(name), "POOL%s", map);
-    texcolpool = W_CacheLumpName(name);
-
-    if (*(const int*)texcols != _g->numtextures)
-        I_Error("R_LoadMapColumns: %s is not of this WAD.", name);
+    texcols = W_CacheLumpName("TEXCOLS");
+    texcolpool = W_CacheLumpName("COLPOOL");
+    texcolruns = W_CacheLumpName("COLRUNS");
 }
 
 static const texture_t* R_LoadTexture(int texture_num)
@@ -146,7 +140,7 @@ static const texture_t* R_LoadTexture(int texture_num)
     texture->height = mtexture->height;
     texture->name = mtexture->name;
 
-    //Composited columns, built by GbaWadUtil.
+    //Composited columns.
     /* Changed for the JT5295 port: each map has its own (R_LoadMapColumns); before the first, only the names of the textures are asked for. */
     texture->colids = texcols ? (const unsigned short*)(texcols + ((const unsigned int*)texcols)[1 + texture_num]) : NULL;
 
@@ -284,8 +278,6 @@ static void R_InitTextures()
     }
 
     _g->numtextures = numtextures1 + numtextures2;
-
-    texcolruns = W_CacheLumpName("COLRUNS");
 
     textures = Z_Malloc(_g->numtextures*sizeof*textures, PU_STATIC, 0);
     memset(textures, 0, _g->numtextures*sizeof*textures);

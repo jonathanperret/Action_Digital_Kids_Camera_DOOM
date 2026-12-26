@@ -1746,4 +1746,10 @@ typedef struct
 
 static_assert(sizeof(miscinfo_t) == 84, "miscinfo_t must match GbaWadUtil's GBAMISC lump");
 
+/* Changed for the JT5295 port: infotables.c, from tools/GbaWadUtil. */
+extern const state_t defaultStates[NUMSTATES];
+extern const mobjinfo_t defaultMobjinfo[NUMMOBJTYPES];
+extern const weaponinfo_t defaultWeaponinfo[NUMWEAPONS];
+extern const miscinfo_t defaultMiscinfo;
+
 #endif
