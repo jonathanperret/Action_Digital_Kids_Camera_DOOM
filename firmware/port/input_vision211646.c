@@ -113,8 +113,7 @@ void I_ProcessKeyEvents(void)
     }
 
 #if DOOM_BENCH
-    plat_bench();
-    return;
+    if (!plat_bench()) return;
 #endif
 #if DOOM_TOUR
     keys = tour_keys();

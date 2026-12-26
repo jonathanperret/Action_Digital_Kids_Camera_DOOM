@@ -68,6 +68,12 @@ const unsigned int doom_iwad_len = WAD_ROOM;
 
 #define ENTRY   ((struct entry *)(wad + 16))
 
+#ifdef OWN_MAP      /* make MAP=file.wad: its first map, with its nodes, instead of E1M1. Its lumps count as after the end of doom1.wad. */
+__asm__(".section .rodata.own_map,\"a\"\n.balign 4\nown_map: .incbin \"" OWN_MAP "\"\nown_map_end:\n.previous");
+extern const uint8_t own_map[], own_map_end[];
+#define OWN_MAP_AT  0x1000000u
+#endif
+
 static inline uint32_t align4(uint32_t n) { return (n + 3u) & ~3u; }
 
 /* ------------------------------------------------------------------ the file */
@@ -76,6 +82,15 @@ static inline uint32_t align4(uint32_t n) { return (n + 3u) & ~3u; }
 static int read_file(uint32_t at, void *to, uint32_t length)
 {
     uint8_t *p = to;
+#ifdef OWN_MAP
+    if (at >= OWN_MAP_AT) {
+        const uint32_t room = (uint32_t)(own_map_end - own_map);
+        at -= OWN_MAP_AT;
+        if (at > room || length > room - at) return WAD_DAMAGED;
+        memcpy(p, own_map + at, length);
+        return 0;
+    }
+#endif
     if (at > FILE_LENGTH || length > FILE_LENGTH - at) return WAD_DAMAGED;
     const uint32_t end = at + length;
     while (length) {
@@ -193,6 +208,13 @@ static int make_directory(const uint8_t *directory)
 
         if (map_of(name) >= 0) { map = map_of(name); next = 0; l.kind = NOTHING; }
         else if (next < COUNT(of_a_map)) {
+#ifdef OWN_MAP
+            if (!map) {
+                const uint8_t *const own = own_map + get32(own_map + 8) + 16u * (next + 1u);
+                l.at = OWN_MAP_AT + get32(own);
+                l.size = get32(own + 4);
+            }
+#endif
             l.kind = of_a_map[next++];
             l.which = map;
             if (l.kind == NOTHING) { vertexes_at[map] = l.at; vertexes_size[map] = l.size; continue; }
