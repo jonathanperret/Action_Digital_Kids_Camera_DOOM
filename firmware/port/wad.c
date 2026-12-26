@@ -42,7 +42,8 @@ const unsigned int doom_iwad_len = WAD_ROOM;
 #define GROUPS  ((const struct group *)tables)
 #define LUMPS   ((const struct lump *)(tables + HEAD->groups * sizeof(struct group)))
 
-static uint32_t crc32(const uint8_t *p, size_t n)
+/* Of one chunk after another: from ~0, and inverted at the end. */
+static uint32_t crc32(uint32_t crc, const uint8_t *p, size_t n)
 {
     static uint32_t table[256];
     if (!table[1])
@@ -51,27 +52,26 @@ static uint32_t crc32(const uint8_t *p, size_t n)
             for (unsigned k = 0; k < 8u; k++) c = (c >> 1) ^ (c & 1u ? 0xedb88320u : 0u);
             table[i] = c;
         }
-    uint32_t crc = ~0u;
     while (n--) crc = (crc >> 8) ^ table[(crc ^ *p++) & 255u];
-    return ~crc;
+    return crc;
 }
 
 static int read_at(uint32_t from, uint8_t *to, uint32_t length, uint32_t crc)
 {
     int e = platform_file_seek(from);
     if (e) return e;
-    const uint8_t *start = to;
-    uint32_t c = length;
+    uint32_t c = length, sum = ~0u;
     while (c) {
         const uint32_t n = c < PIECE ? c : PIECE;
         const int32_t got = platform_file_read(to, n);
         if (got < 0) return got;
         if ((uint32_t)got != n) return PLATFORM_CARD_FAILED;
+        sum = crc32(sum, to, n);
         to += n;
         c -= n;
         plat_poll();
     }
-    return crc32(start, length) == crc ? 0 : PLATFORM_CARD_FAILED;
+    return ~sum == crc ? 0 : PLATFORM_CARD_FAILED;
 }
 
 /* The groups that `maps` need, from `at` on. Returns the end, or an error. */
