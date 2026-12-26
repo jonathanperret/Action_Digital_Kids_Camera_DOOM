@@ -18,6 +18,10 @@
 > The two cameras below, which need the C SDK, are on the other branches; the rest of this page, `docs/`, and the
 > scripts of `tools/` that launch, install or talk to those builds (all but `view_tables.py`, `music/` and
 > `tests/`) are about them. `tools/camtest.py` of vision-print-cam presses the keys and takes pictures of the screen here.
+>
+> **Portals.** A line of type 244 (Boom's silent line teleporter) shows what is behind the other line of its tag, and one walks through without noticing. In a view, up to three
+> are seen one behind another (`make DEPTH=`). Behind each line there must be a sector deep enough for the player's radius; shots, sight and sound do not go through.
+> `make MAP=../wad/portals/portals.wad` puts a small map of our own with two of them in the program instead of E1M1 (`tools/portal_map.py` makes it).
 
 <img src="images/doom-ingame-on-hardware.jpg" width="440" alt="DOOM running on both cameras">
 
