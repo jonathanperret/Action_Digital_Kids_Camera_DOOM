@@ -314,7 +314,14 @@ void M_NewGame(int)
         M_SetupNextMenu(&NewDef);
         _g->itemOn = 2; //Set hurt me plenty as default difficulty
     }
-    else if( (_g->gamemode == shareware) || (_g->gamemode == registered) )
+    else if (_g->gamemode == shareware)
+    {
+        /* Changed for the JT5295 port: no menu of one episode. */
+        _g->epi = 0;
+        M_SetupNextMenu(&NewDef);
+        _g->itemOn = 2; //Set hurt me plenty as default difficulty
+    }
+    else if (_g->gamemode == registered)
         M_SetupNextMenu(&EpiDef3);
     else
         M_SetupNextMenu(&EpiDef);

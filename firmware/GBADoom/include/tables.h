@@ -87,7 +87,7 @@ extern const angle_t tantoangle[2049];
 
 extern const int viewangletox[4096];
 
-/* tools/view_tables.py makes these four for the size of the view. */
+/* tools/view_tables.py makes these four, and scalelight, for the size of the view. */
 extern const angle_t xtoviewangle[SCREENWIDTH+1];
 
 extern const fixed_t yslope[SCREENHEIGHT-32];
@@ -96,7 +96,7 @@ extern const fixed_t distscale[SCREENWIDTH];
 
 //Colormap numbers for Doom's diminishing light, by light level
 //and wall/sprite scale or flat distance (see tables.c).
-extern const unsigned char scalelight[16][192];
+extern const unsigned char scalelight[16][228];
 extern const unsigned char zlight[16][128];
 
 //ceil(2^32 / n), for exact small divides (R_DivSmall).

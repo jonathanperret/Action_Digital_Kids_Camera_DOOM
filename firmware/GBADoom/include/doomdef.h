@@ -110,12 +110,12 @@ typedef enum {
 
 // proff 08/17/98: Changed for high-res
 #define MAX_SCREENWIDTH  160
-#define MAX_SCREENHEIGHT 200
+#define MAX_SCREENHEIGHT 240
 
 // SCREENWIDTH and SCREENHEIGHT define the visible size
-/* Changed for the JT5295 port: Doom's own 320 x 200 (it was the GBA's 240 x 160). A word holds two dots side by side, so there are 160. */
+/* Changed for the JT5295 port: the screen's 320 x 240 (it was the GBA's 240 x 160). A word holds two dots side by side, so there are 160. */
 #define SCREENWIDTH 160
-#define SCREENHEIGHT 200
+#define SCREENHEIGHT 240
 /* In shorts, from the Makefile (ROW, in bytes). 8 more than are shown: with 160, a row would start every 20 lines of the processor's cache, and a column
  * of the picture would find room for 128 rows only. 21 has no divisor in common with the cache's 256 lines, and the whole column fits. */
 #ifndef SCREENPITCH

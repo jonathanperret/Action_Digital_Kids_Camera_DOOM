@@ -151,10 +151,7 @@ static void D_Wipe(void)
         } while (!tics);
 
         wipestart = nowtime;
-        done = wipe_ScreenWipe(tics);
-
-        I_UpdateNoBlit();
-        M_Drawer();                   // menu is drawn even on top of wipes
+        done = wipe_ScreenWipe(tics); // Changed for the JT5295 port: sends the picture too, the menu in it
 
     } while (!done);
 }
@@ -177,13 +174,14 @@ static void D_Display (void)
         return;
 
     // save the current screen if about to wipe
-    /* Changed for the JT5295 port: no melt, which wants two pictures and here has one: it would spoil the status bar, drawn once only. */
-    wipe = false;
+    wipe = (_g->gamestate != _g->wipegamestate);
 
     if (wipe)
         wipe_StartScreen();
 
     if (_g->gamestate != GS_LEVEL) { // Not a level
+        v_top = V_TOP_CENTRED;
+
         switch (_g->oldgamestate)
         {
             case GS_NOTHING:
@@ -210,6 +208,7 @@ static void D_Display (void)
     }
     else if (_g->gametic != _g->basetic)
     { // In a level
+        v_top = 0;
 
         HU_Erase();
 
@@ -231,6 +230,7 @@ static void D_Display (void)
     _g->oldgamestate = _g->wipegamestate = _g->gamestate;
 
     // menus go directly to the screen
+    v_top = V_TOP_CENTRED;
     M_Drawer();          // menu is drawn even on top of everything
 
     D_BuildNewTiccmds();

@@ -12,8 +12,8 @@
 /* The display DMA wants NV21 planes with a 32-byte aligned pitch: 320 qualifies as it is. */
 #define BOARD_NV21_PITCH  320u
 
-/* The game's picture, 320 x 200, a dot for a dot: 20 black rows above and below. */
-#define BOARD_VIEW_HEIGHT 200u
+/* The game's picture, a dot for a dot of the screen. */
+#define BOARD_VIEW_HEIGHT 240u
 #define BOARD_ORIGIN_Y    ((BOARD_LCD_HEIGHT - BOARD_VIEW_HEIGHT) / 2u)
 
 /* Name used in the boot banner. */

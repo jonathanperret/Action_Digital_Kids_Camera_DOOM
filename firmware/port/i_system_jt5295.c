@@ -29,7 +29,7 @@
 
 static unsigned short framebuffer[SCREENPITCH * SCREENHEIGHT] DOOM_BUFFER __attribute__((aligned(16)));
 
-/* Front and back buffer are the same memory (as in the reference port): the screen melt then looks scruffy, nothing else. */
+/* One buffer: the engine draws in it, and convert_view takes the picture from it. */
 unsigned short *I_GetBackBuffer(void)  { return framebuffer; }
 unsigned short *I_GetFrontBuffer(void) { return framebuffer; }
 
@@ -73,10 +73,11 @@ void I_SetPallete_e32(const unsigned short *pallete)
 #if DOOM_STATS
 static uint32_t stat_frames, stat_t0, stat_tics;
 #endif
+static void count_frame(void);
 
 /* The picture turned into the panel's order: column x is line 319 - x, from the top down.
  * Number 255 in every fourth row would start a run of equal pixels (platform.h): `last` stands for it there.
- * Most of the time goes to the cache (8 KB, 2 ways, lines of 16 bytes), so the picture is taken by whole columns, four at a time: its 200 rows stay in the
+ * Most of the time goes to the cache (8 KB, 2 ways, lines of 16 bytes), so the picture is taken by whole columns, four at a time: its 240 rows stay in the
  * cache (SCREENPITCH, doomdef.h) for the 16 columns that a cache line has. */
 static void __attribute__((noinline, optimize("O2"))) convert_view(const uint16_t *src, uint8_t *to)
 {
@@ -120,6 +121,11 @@ void I_FinishUpdate_e32(const byte *srcBuffer, const unsigned short *pallete, co
     convert_view(src, plat_view());
     plat_view_present(palette);
 
+    count_frame();
+}
+
+static void count_frame(void)
+{
 #if DOOM_STATS
     stat_frames++;
     const uint32_t now = plat_ms();
@@ -130,6 +136,30 @@ void I_FinishUpdate_e32(const byte *srcBuffer, const unsigned short *pallete, co
         stat_frames = 0; stat_t0 = now;
     }
 #endif
+}
+
+/* ------------------------------------------------------------------ the melt */
+
+static short melted[SCREENWIDTH];       /* how far down the old picture is on the screen */
+
+void I_StartMelt(void) { memset(melted, 0, sizeof melted); }
+
+/* The old picture is taken from the one sent last, which holds it as far down as `melted` says: the platform library has two pictures, and sends one
+ * while the other is drawn. It moves by multiples of 4 rows, so that a byte keeps its place in a word and 255 stays out of every fourth (platform.h). */
+int I_FinishMelt(const short *rows)
+{
+    const uint8_t *old = plat_view_shown();
+    if (!old) return 0;
+    uint8_t *to = plat_view();
+    convert_view(framebuffer, to);
+    for (unsigned x = 0; x < BOARD_LCD_WIDTH; x++) {
+        const unsigned line = (BOARD_LCD_WIDTH - 1 - x) * SCREENHEIGHT, down = rows[x / 2] < 0 ? 0 : rows[x / 2] & ~3;
+        memcpy(to + line + down, old + line + melted[x / 2], SCREENHEIGHT - down);
+    }
+    if (plat_view_present(palette))
+        for (unsigned i = 0; i < SCREENWIDTH; i++) melted[i] = rows[i] < 0 ? 0 : rows[i] & ~3;
+    count_frame();
+    return 1;
 }
 
 /* ------------------------------------------------------------------ time: 35 tics per second from the 32.768 kHz counter */

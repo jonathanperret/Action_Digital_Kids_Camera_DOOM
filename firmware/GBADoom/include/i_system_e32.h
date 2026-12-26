@@ -37,6 +37,11 @@ unsigned short* I_GetBackBuffer();
 
 unsigned short* I_GetFrontBuffer();
 
+/* Changed for the JT5295 port: the melt from the picture on the screen to the one in the buffer. `rows`: for each of the SCREENWIDTH columns, how far the
+ * old picture has moved down. False: there is no old picture. */
+void I_StartMelt(void);
+int I_FinishMelt(const short* rows);
+
 #ifdef __cplusplus
 }
 #endif

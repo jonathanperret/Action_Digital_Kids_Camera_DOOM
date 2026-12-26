@@ -93,6 +93,11 @@ void V_DrawNumPatch(int x, int y, int scrn, int lump);
 
 void V_DrawPatch(int x, int y, int scrn, const patch_t* patch);
 
+/* Changed for the JT5295 port: the row that y = 0 is on, for V_DrawPatch and what calls it. Doom's screens of 320 x 200 (title, menus, intermission,
+ * end) are centred, at V_TOP_CENTRED; the status bar, the messages and the automap are at their place in the 240 rows, at 0. */
+#define V_TOP_CENTRED ((SCREENHEIGHT - 200) / 2)
+extern int v_top;
+
 #define V_DrawPatchNoScale(x, y, patch) V_DrawPatch(x, y, 0, patch)
 
 
@@ -102,6 +107,7 @@ void V_DrawPatch(int x, int y, int scrn, const patch_t* patch);
 // V_DrawRawPage - Copies a full-screen picture converted by GbaWadUtil
 // (RAWPAGE_WIDTH in doom_iwad.h) to the screen.
 void V_DrawRawPage(int lump);
+void V_ClearBands(void);
 
 #define V_DrawNameRawPage(n) V_DrawRawPage(W_GetNumForName(n))
 

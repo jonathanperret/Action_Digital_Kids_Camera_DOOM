@@ -32,8 +32,12 @@ uint32_t plat_ms(void)
 
 /* ------------------------------------------------------------------ frame planes */
 
+static const uint8_t *view_shown;
+const uint8_t *plat_view_shown(void) { return view_shown; }
+
 void plat_planes(uint8_t **y, uint8_t **vu)
 {
+    view_shown = 0;             /* the same memory */
     if (platform_screen_planes(y, vu)) return;
     printf("the screen did not start\n");
     for (;;) plat_poll();
@@ -86,7 +90,9 @@ int plat_view_present(const uint32_t palette[256])
 {
     const int line = BOARD_VIEW_HEIGHT;     /* column x is line 319 - x, from row BOARD_ORIGIN_Y down */
     if (gauge_ms) draw_gauge(view + (BOARD_LCD_WIDTH - 1) * line - BOARD_ORIGIN_Y, 0, -line, 1);
-    return platform_screen_send_colours_turned(BOARD_ORIGIN_Y, BOARD_VIEW_HEIGHT, palette);
+    const int sent = platform_screen_send_colours_turned(BOARD_ORIGIN_Y, BOARD_VIEW_HEIGHT, palette);
+    if (sent) view_shown = view;
+    return sent;
 }
 
 int plat_present(void)
@@ -99,7 +105,6 @@ int plat_present(void)
     return platform_screen_send();
 }
 
-/* All black: the game's pictures leave what is above and below them. */
 void plat_display_clear(void)
 {
     for (unsigned i = 0; i < 2; i++) {

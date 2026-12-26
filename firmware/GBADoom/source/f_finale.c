@@ -294,7 +294,7 @@ static void F_TextWrite (void)
 
             // Text past the edge of the screen is cut off, not drawn over
             // the next row. GbaWadUtil rewraps DeHackEd text to fit.
-            if (cx + w > SCREENWIDTH*2 || cy + _g->hu_font[c]->height > SCREENHEIGHT)
+            if (cx + w > SCREENWIDTH*2 || cy + _g->hu_font[c]->height > 200)
                 continue;
 
             // CPhipps - patch drawing updated
@@ -579,6 +579,7 @@ static void F_BunnyScroll (void)
         else if (scrolled > 320)
             scrolled = 320;
 
+        V_ClearBands();
         V_DrawNamePatch(-scrolled, 0, 0, "PFUB2");
         V_DrawNamePatch(320 - scrolled, 0, 0, "PFUB1");
     }

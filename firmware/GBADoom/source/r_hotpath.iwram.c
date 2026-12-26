@@ -462,9 +462,9 @@ static CONSTFUNC R_BSP_OPT fixed_t R_PointToDist(fixed_t x, fixed_t y)
 //scalelight is indexed by scale >> LIGHTSCALESHIFT_GBA, and its
 //entries are worked out for this projectiony.
 #define LIGHTSCALESHIFT_GBA 10
-#define NUMLIGHTSCALE 192
+#define NUMLIGHTSCALE 228
 
-static_assert(PROJECTIONY_INT == 160, "scalelight in tables.c is built for projectiony 160");
+static_assert(PROJECTIONY_INT == 192, "scalelight in tables.c is built for projectiony 192");
 static_assert(sizeof(scalelight) == LIGHTLEVELS * NUMLIGHTSCALE, "scalelight size");
 static_assert(sizeof(zlight) == LIGHTLEVELS * MAXLIGHTZ, "zlight size");
 

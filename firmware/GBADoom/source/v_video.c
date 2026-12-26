@@ -81,10 +81,12 @@ void V_DrawBackground(const char* flatname)
 
 
 
+int v_top;
+
 /* Changed for the JT5295 port: a dot of the patch is a dot of the picture. What falls outside of the picture is left out. */
 void V_DrawPatch(int x, int y, int scrn, const patch_t* patch)
 {
-    y -= patch->topoffset;
+    y += v_top - patch->topoffset;
     x -= patch->leftoffset;
 
     byte* topleft = (byte*)_g->screens[scrn].data;
@@ -133,9 +135,20 @@ void V_DrawNumPatch(int x, int y, int scrn, int lump)
     V_DrawPatch(x, y, scrn, W_CacheLumpNum(lump));
 }
 
-/* Changed for the JT5295 port: full-screen pictures are Doom's own patches of 320 x 200 (tools/pack_upstream.py), not GbaWadUtil's 240 x 160. */
+/* The rows above and below a centred screen. */
+void V_ClearBands(void)
+{
+    const int from = V_TOP_CENTRED + 200;
+
+    V_FillRect(0, 0, SCREENWIDTH * 2, V_TOP_CENTRED, 0);
+    V_FillRect(0, from, SCREENWIDTH * 2, SCREENHEIGHT - from, 0);
+}
+
+/* Changed for the JT5295 port: full-screen pictures are Doom's own patches of 320 x 200 (tools/pack_upstream.py), not GbaWadUtil's 240 x 160.
+ * The rows above and below are black. */
 void V_DrawRawPage(int lump)
 {
+    V_ClearBands();
     V_DrawNumPatch(0, 0, 0, lump);
 }
 
