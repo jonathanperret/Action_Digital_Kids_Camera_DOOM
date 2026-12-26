@@ -290,6 +290,8 @@ static const fixed_t skyiscale = FRACUNIT*200/SCREENHEIGHT;
 #ifdef __APPOTECH_JT5295__
 /* Changed for the JT5295 port: four 32-bit l.mul instead of a 64-bit libgcc multiply, see port/fixed_hw.h. */
 #include "fixed_hw.h"
+#include <platform.h>
+#include "plat.h"
 inline fixed_t CONSTFUNC FixedMul(fixed_t a, fixed_t b)
 {
     return (fixed_t)fixed_mul_hw((int32_t)a, (int32_t)b);
@@ -1467,6 +1469,64 @@ static void R_DrawSpan(unsigned int y, unsigned int x1, const unsigned int count
     }
 }
 
+//Low detail: one sample for both halves of the pixel.
+inline static void R_DrawSpanPixelLow(unsigned short* dest, const byte* source, const byte* colormap, unsigned int position, unsigned int mask)
+{
+    const unsigned int p = colormap[source[((position >> 4) & mask) | (position >> 26)]];
+
+    *dest = (p | (p << 8));
+}
+
+static void R_DrawSpanLow(unsigned int y, unsigned int x1, const unsigned int count, const draw_span_vars_t *dsvars)
+{
+    const byte *source = dsvars->source;
+    const byte *colormap = dsvars->colormap;
+
+    unsigned short* dest = drawvars.byte_topleft + ScreenYToOffset(y) + x1;
+
+    const unsigned int step = dsvars->step;
+    unsigned int position = dsvars->position;
+
+    //Keep the mask in a register so the shift folds into the AND.
+    //(and rd, rmask, rpos, lsr #4) instead of (lsr) + (and #imm).
+    unsigned int mask = 0x0fc0;
+
+#ifdef GBA
+    __asm__("" : "+r"(mask));
+#endif
+
+    unsigned int l = (count >> 3);
+
+    if(l)
+    {
+        do
+        {
+            R_DrawSpanPixelLow(dest, source, colormap, position, mask); dest++; position+=step*2;
+            R_DrawSpanPixelLow(dest, source, colormap, position, mask); dest++; position+=step*2;
+            R_DrawSpanPixelLow(dest, source, colormap, position, mask); dest++; position+=step*2;
+            R_DrawSpanPixelLow(dest, source, colormap, position, mask); dest++; position+=step*2;
+
+            R_DrawSpanPixelLow(dest, source, colormap, position, mask); dest++; position+=step*2;
+            R_DrawSpanPixelLow(dest, source, colormap, position, mask); dest++; position+=step*2;
+            R_DrawSpanPixelLow(dest, source, colormap, position, mask); dest++; position+=step*2;
+            R_DrawSpanPixelLow(dest, source, colormap, position, mask); dest++; position+=step*2;
+        } while(--l);
+    }
+
+    const unsigned int r = (count & 7);
+
+    switch(r)
+    {
+        case 7:     R_DrawSpanPixelLow(dest, source, colormap, position, mask); dest++; position+=step*2; [[fallthrough]];
+        case 6:     R_DrawSpanPixelLow(dest, source, colormap, position, mask); dest++; position+=step*2; [[fallthrough]];
+        case 5:     R_DrawSpanPixelLow(dest, source, colormap, position, mask); dest++; position+=step*2; [[fallthrough]];
+        case 4:     R_DrawSpanPixelLow(dest, source, colormap, position, mask); dest++; position+=step*2; [[fallthrough]];
+        case 3:     R_DrawSpanPixelLow(dest, source, colormap, position, mask); dest++; position+=step*2; [[fallthrough]];
+        case 2:     R_DrawSpanPixelLow(dest, source, colormap, position, mask); dest++; position+=step*2; [[fallthrough]];
+        case 1:     R_DrawSpanPixelLow(dest, source, colormap, position, mask);
+    }
+}
+
 static void __attribute__((flatten)) HOT_CODE R_MapPlane(unsigned int y, unsigned int x1, unsigned int x2, draw_span_vars_t *dsvars)
 {
     const fixed_t distance = FixedMul(planeheight, yslope[y]);
@@ -1493,7 +1553,10 @@ static void __attribute__((flatten)) HOT_CODE R_MapPlane(unsigned int y, unsigne
         dsvars->colormap = vram_tail->lightColormaps[planezlight[index]];
     }
 
-    R_DrawSpan(y, x1, count, dsvars);
+    if (highDetail)
+        R_DrawSpan(y, x1, count, dsvars);
+    else
+        R_DrawSpanLow(y, x1, count, dsvars);
 }
 
 //
@@ -2933,8 +2996,26 @@ static R_BSP_OPT void R_AddLine (const seg_t *line)
 //
 // killough 1/31/98 -- made static, polished
 
+//A picture of a big map takes longer than a block of sound lasts:
+//the speaker, polled like everything else, is served while it is drawn.
+static inline __attribute__((always_inline)) void R_Serve(void)
+{
+#ifndef GBA
+    static uint32_t last;
+    const uint32_t now = platform_ticks();
+
+    if (now - last >= 164) //5 ms
+    {
+        last = now;
+        plat_poll();
+    }
+#endif
+}
+
 static R_BSP_OPT void R_Subsector(int num)
 {
+    R_Serve();
+
     int         count;
     const seg_t       *line;
     const subsector_t *sub;
@@ -3194,7 +3275,10 @@ static void R_DrawPlanes (void)
         while(pl)
         {
             if(pl->modified)
+            {
+                R_Serve();
                 R_DoDrawPlane(pl);
+            }
 
             pl = pl->next;
         }

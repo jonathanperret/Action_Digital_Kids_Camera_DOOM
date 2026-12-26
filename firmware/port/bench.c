@@ -94,6 +94,9 @@ int plat_bench(void)
     scan(mo);
     return 1;
 #endif
+#ifdef BENCH_HIGH
+    _g->highDetail = true;
+#endif
     uint32_t views = 0, frames = 0;
     for (unsigned i = 0; i < sizeof spots / sizeof *spots; i++) {
         P_UnsetThingPosition(mo);
@@ -125,6 +128,10 @@ int plat_bench(void)
     }
     const unsigned n = sizeof spots / sizeof *spots;
     printf("BENCH mean of %u: view %u us, whole picture %u us\nBENCH end\n", n, us(views) / n, us(frames) / n);
+#ifdef BENCH_CLOCKS
+    extern void plat_clocks(void);
+    plat_clocks();
+#endif
     return 1;
 }
 #endif
