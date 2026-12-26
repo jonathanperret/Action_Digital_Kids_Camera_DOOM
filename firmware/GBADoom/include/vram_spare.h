@@ -74,7 +74,9 @@ typedef struct vram_tail_s
     fixed_t dsclipLowscale[MAXDRAWSEGS];    //min of scale1, scale2.
     fixed_t dsclipScale[MAXDRAWSEGS];       //max of scale1, scale2.
 
+#ifdef GBA /* Changed for the JT5295 port */
     short unused[(VRAM_TAIL_SIZE - NUMCOLORMAPS * 256 - MAXDRAWSEGS * 12 - FLAT_CACHE_SLOTS * FLAT_SIZE) / 2];
+#endif
 
     //Flats are read from here as VRAM is faster than ROM.
     //Filled with BlockCopy.

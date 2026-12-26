@@ -659,6 +659,11 @@ void G_DoCompleted (void)
 {
     _g->gameaction = ga_nothing;
 
+#if DOOM_ONE_MAP /* Changed for the JT5295 port: there is no other map, and no intermission. */
+    G_DeferedInitNew(_g->gameskill, 1, 1);
+    return;
+#endif
+
     if (_g->playeringame)
         G_PlayerFinishLevel();        // take away cards and stuff
 

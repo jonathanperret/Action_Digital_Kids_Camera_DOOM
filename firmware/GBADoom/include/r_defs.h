@@ -59,9 +59,13 @@
 #define SIL_TOP     2
 #define SIL_BOTH    3
 
+#ifndef MAXDRAWSEGS          /* Changed for the JT5295 port: a big map needs more (make DRAWSEGS=) */
 #define MAXDRAWSEGS   192
+#endif
 
+#ifndef MAXOPENINGS
 #define MAXOPENINGS (SCREENWIDTH*16)
+#endif
 
 #define MAXVISSPRITES 96
 

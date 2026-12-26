@@ -1743,6 +1743,10 @@ static inline R_BSP_OPT fixed_t R_ScaleFromGlobalAngle(angle_t visangle)
 //
 static vissprite_t *R_NewVisSprite(void)
 {
+#if DOOM_BENCH
+    extern unsigned bench_vissprites;
+    bench_vissprites++;
+#endif
     if (num_vissprite >= MAXVISSPRITES)
     {
 #ifdef RANGECHECK
@@ -2277,10 +2281,17 @@ static void R_BSP_OPT R_RenderSegLoop (int rw_x)
     }
 }
 
+#if DOOM_BENCH
+unsigned bench_drawsegs, bench_vissprites, bench_openings;     /* what the last view asked for (port/bench.c) */
+#endif
+
 static R_BSP_OPT bool R_CheckOpenings(const int start)
 {
     int pos = _g->lastopening - _g->openings;
     int need = (rw_stopx - start)*4 + pos;
+#if DOOM_BENCH
+    if ((unsigned)need > bench_openings) bench_openings = need;
+#endif
 
 #ifdef RANGECHECK
     if(need > MAXOPENINGS)
@@ -2311,6 +2322,9 @@ static R_BSP_OPT void R_StoreWallRange(const int start, const int stop)
     fixed_t hyp;
     angle_t offsetangle;
 
+#if DOOM_BENCH
+    bench_drawsegs++;
+#endif
     // don't overflow and crash
     if (ds_p == &_g->drawsegs[MAXDRAWSEGS])
     {

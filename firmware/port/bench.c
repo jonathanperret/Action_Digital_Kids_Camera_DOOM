@@ -18,7 +18,10 @@
 #include "plat.h"
 
 static const struct { const char *name; int x, y; unsigned angle; } spots[] = { BENCH_SPOTS };
+extern unsigned bench_drawsegs, bench_vissprites, bench_openings;
+#ifndef TIMES
 #define TIMES 100u
+#endif
 
 static unsigned us(uint32_t ticks) { return (unsigned)((uint64_t)ticks * 1000000u / 32768u / TIMES); }
 
@@ -33,6 +36,51 @@ static unsigned zone_free(void)
     return n;
 }
 
+#ifdef BENCH_SCAN
+#ifndef BENCH_SCAN_IF
+#define BENCH_SCAN_IF 1    /* which x and y, to leave out places outside the walls */
+#endif
+/* One view in each of 8 directions from points BENCH_SCAN units apart all over the map: the most of everything that a view needs. */
+static void scan(mobj_t *mo)
+{
+    unsigned most_segs = 0, most_sprites = 0, most_openings = 0, least_zone = ~0u, views = 0, over = 0, slowest = 0;
+    uint64_t all = 0;
+    const int x0 = _g->bmaporgx >> FRACBITS, y0 = _g->bmaporgy >> FRACBITS;
+    for (int y = y0; y < y0 + _g->bmapheight * 128; y += BENCH_SCAN) for (int x = x0; x < x0 + _g->bmapwidth * 128; x += BENCH_SCAN) {
+        if (!(BENCH_SCAN_IF)) continue;
+        P_UnsetThingPosition(mo);
+        mo->x = x << FRACBITS;
+        mo->y = y << FRACBITS;
+        P_SetThingPosition(mo);
+        const sector_t *s = mo->sector;
+        if (s->ceilingheight - s->floorheight < 56 << FRACBITS || !P_CheckPosition(mo, mo->x, mo->y)) continue;
+        mo->z = s->floorheight;
+        _g->player.viewz = mo->z + (41 << FRACBITS);
+        for (unsigned a = 0; a < 8; a++) {
+            mo->angle = a * ANG45;
+            bench_drawsegs = bench_vissprites = bench_openings = 0;
+            const uint32_t t0 = platform_ticks();
+            R_RenderPlayerView(&_g->player);
+            const unsigned t = platform_ticks() - t0;
+            all += t;
+            if (t > slowest) slowest = t;
+            const unsigned z = zone_free();
+            if (z < least_zone) least_zone = z;
+            views++;
+            over += bench_drawsegs > 192;
+            if (bench_drawsegs > most_segs || bench_vissprites > most_sprites || bench_openings > most_openings)
+                printf("SCAN %d,%d,%u: %u drawsegs, %u vissprites, %u openings\n", x, y, a * 45, bench_drawsegs, bench_vissprites, bench_openings);
+            if (bench_drawsegs > most_segs) most_segs = bench_drawsegs;
+            if (bench_vissprites > most_sprites) most_sprites = bench_vissprites;
+            if (bench_openings > most_openings) most_openings = bench_openings;
+            plat_poll();
+        }
+    }
+    printf("SCAN end: %u views, at most %u drawsegs (%u views over 192), %u vissprites, %u openings; zone at least %u bytes free; view %u us, slowest %u us\n",
+           views, most_segs, over, most_sprites, most_openings, least_zone, (unsigned)(all * 1000000u / 32768u / views), (unsigned)((uint64_t)slowest * 1000000u / 32768u));
+}
+#endif
+
 void plat_bench(void)
 {
     static int asked, done;
@@ -41,6 +89,10 @@ void plat_bench(void)
     done = 1;
     printf("BENCH zone: %u bytes free\n", zone_free());
     mobj_t *mo = _g->player.mo;
+#ifdef BENCH_SCAN
+    scan(mo);
+    return;
+#endif
     uint32_t views = 0, frames = 0;
     for (unsigned i = 0; i < sizeof spots / sizeof *spots; i++) {
         P_UnsetThingPosition(mo);
@@ -50,7 +102,9 @@ void plat_bench(void)
         P_SetThingPosition(mo);
         mo->z = mo->sector->floorheight;
         _g->player.viewz = mo->z + (41 << FRACBITS);
+        bench_drawsegs = bench_vissprites = bench_openings = 0;
         R_RenderPlayerView(&_g->player);
+        printf("BENCH %u %s: %u drawsegs, %u vissprites, %u openings, zone %u bytes free\n", i, spots[i].name, bench_drawsegs, bench_vissprites, bench_openings, zone_free());
         uint32_t t = 0, all = platform_ticks();
         for (unsigned n = 0; n < TIMES; n++) {
             const uint32_t t0 = platform_ticks();

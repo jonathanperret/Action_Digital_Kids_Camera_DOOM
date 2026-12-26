@@ -1,0 +1,456 @@
+#!/usr/bin/env python3
+"""Turn a map in zdoom's text format (UDMF) into one in Doom's binary format, in a WAD that GbaWadUtil can convert.
+
+    python3 -I tools/udmf_to_iwad.py --map big.wad --base doom1.wad --art freedoom2.wad --out plain.wad [--thing 21006=POB1:79:BSH2 ...]
+    zdbsp -R -s 60 -o nodes.wad plain.wad       (github.com/ZDoom/zdbsp)
+    GbaWadUtil -in nodes.wad -out converted.wad
+
+The map becomes E1M1 of --base, whose other maps go. Walls and floors come from the map's own WAD, then --base, then --art. Doom keeps wall textures and flats apart
+and zdoom does not, so each picture used in the other place is made again as one of those. What the binary format or the engine lacks is changed or left out, and
+counted in the report: fractions of a unit, offsets for each part of a side, panned, turned and scaled floors (quarter turns are kept), light for one plane or
+side, translucency, mirrors, horizons, transferred heights.
+"""
+import argparse
+import collections
+import io
+import re
+import struct
+import sys
+from pathlib import Path
+
+MAPLUMPS = ('THINGS', 'LINEDEFS', 'SIDEDEFS', 'VERTEXES', 'SEGS', 'SSECTORS', 'NODES', 'SECTORS', 'REJECT', 'BLOCKMAP')
+FLAT_GROUPS = (['FWATER1', 'FWATER2', 'FWATER3', 'FWATER4'], ['NUKAGE1', 'NUKAGE2', 'NUKAGE3'], ['LAVA1', 'LAVA2', 'LAVA3', 'LAVA4'],
+               ['BLOOD1', 'BLOOD2', 'BLOOD3'], [f'SLIME0{i}' for i in range(1, 5)], [f'SLIME0{i}' for i in range(5, 9)],
+               ['SLIME09', 'SLIME10', 'SLIME11', 'SLIME12'], ['RROCK05', 'RROCK06', 'RROCK07', 'RROCK08'])
+report = collections.Counter()
+
+
+def read_wad(path):
+    d = Path(path).read_bytes()
+    _, count, at = struct.unpack_from('<4sii', d)
+    out = []
+    for i in range(count):
+        pos, size, name = struct.unpack_from('<ii8s', d, at + 16 * i)
+        out.append((name.split(b'\0')[0].decode('latin1').upper(), d[pos:pos + size]))
+    return out
+
+
+def write_wad(path, lumps):
+    body, table = b'', []
+    for name, b in lumps:
+        body += bytes(-len(body) % 4)
+        table.append(struct.pack('<ii8s', 12 + len(body), len(b), name.encode()))
+        body += b
+    body += bytes(-len(body) % 4)
+    Path(path).write_bytes(struct.pack('<4sii', b'IWAD', len(lumps), 12 + len(body)) + body + b''.join(table))
+
+
+class Picture:
+    """w x h pixels by row; None is a hole."""
+    def __init__(self, w, h, px=None):
+        self.w, self.h, self.px = w, h, px or [None] * (w * h)
+
+    def crop(self, w, h):
+        """The top left part, repeated if the picture is smaller."""
+        return Picture(w, h, [self.px[y % self.h * self.w + x % self.w] for y in range(h) for x in range(w)])
+
+    def turned(self, quarters):
+        p = self
+        for _ in range(quarters % 4):
+            p = Picture(p.h, p.w, [p.px[x * p.w + p.w - 1 - y] for y in range(p.w) for x in range(p.h)])
+        return p
+
+    def flat(self, quarters):
+        return bytes(c or 0 for c in self.crop(64, 64).turned(quarters).px)
+
+    def patch(self):
+        cols, at = b'', []
+        for x in range(self.w):
+            at.append(8 + 4 * self.w + len(cols))
+            y = 0
+            while y < self.h:
+                run = []
+                while y + len(run) < self.h and len(run) < 128 and self.px[(y + len(run)) * self.w + x] is not None:
+                    run.append(self.px[(y + len(run)) * self.w + x])
+                if run:
+                    cols += bytes([y, len(run), 0, *run, 0])
+                y += len(run) or 1
+            cols += b'\xff'
+        return struct.pack(f'<4h{self.w}I', self.w, self.h, 0, 0, *at) + cols
+
+
+def draw_patch(onto, b, ox, oy):
+    w = struct.unpack_from('<h', b)[0]
+    if w <= 0 or 8 + 4 * w > len(b):
+        report['wall patches that are not one, left out'] += 1
+        return
+    for x, at in enumerate(struct.unpack_from(f'<{w}I', b, 8)):
+        while b[at] != 0xff:
+            for k in range(b[at + 1]):
+                y = oy + b[at] + k
+                if 0 <= x + ox < onto.w and 0 <= y < onto.h:
+                    onto.px[y * onto.w + x + ox] = b[at + 3 + k]
+            at += b[at + 1] + 4
+
+
+class Art:
+    """The walls and flats of a WAD."""
+    def __init__(self, lumps, palette):
+        self.lumps, self.walls, self.flats, self.palette = {}, {}, {}, palette
+        inside = ''
+        for name, b in lumps:
+            if name.endswith('_START'):
+                inside = name[0] if name[0] in 'FST' else ''
+            elif name.endswith('_END'):
+                inside = ''
+            elif inside == 'F' and len(b) == 4096:
+                self.flats[name] = b
+            elif inside == 'T':
+                self.walls[name] = b
+            elif inside != 'S':
+                self.lumps[name] = b        # wall patches among them; a flat may have the name of one
+        pn = self.lumps.get('PNAMES', b'\0\0\0\0')
+        self.patches = [pn[4 + 8 * i:12 + 8 * i].split(b'\0')[0].decode('latin1').upper() for i in range(struct.unpack_from('<i', pn)[0])]
+        for lump in 'TEXTURE1', 'TEXTURE2':
+            t = self.lumps.get(lump)
+            for o in struct.unpack_from(f'<{struct.unpack_from("<i", t)[0]}i', t, 4) if t else ():
+                name = t[o:o + 8].split(b'\0')[0].decode('latin1').upper()
+                w, h, _, count = struct.unpack_from('<hhih', t, o + 12)
+                self.walls.setdefault(name, (w, h, [struct.unpack_from('<3h', t, o + 22 + 10 * k) for k in range(count)]))
+
+    def wall(self, name):
+        t = self.walls[name]
+        if isinstance(t, bytes):
+            return self.png(t)
+        p = Picture(t[0], t[1])
+        for x, y, n in t[2]:
+            if self.patches[n] in self.lumps:
+                draw_patch(p, self.lumps[self.patches[n]], x, y)
+        return p
+
+    def png(self, b):
+        from PIL import Image
+        im = Image.open(io.BytesIO(b), formats=['PNG']).convert('RGBA')
+        report[f'own picture {im.width} x {im.height}'] += 1
+        near, px = {}, []
+        for r, g, bl, a in zip(*[iter(im.tobytes())] * 4):
+            if (r, g, bl) not in near:
+                near[r, g, bl] = min(range(256), key=lambda i: sum((u - v) ** 2 for u, v in zip((r, g, bl), self.palette[3 * i:3 * i + 3])))
+            px.append(near[r, g, bl] if a > 127 else None)
+        return Picture(im.width, im.height, px)
+
+
+def parse(text):
+    out = collections.defaultdict(list)
+    for kind, body in re.findall(r'(\w+)\s*(?://[^\n]*)?\s*\{([^}]*)\}', text):
+        out[kind].append({k: v.strip().strip('"') for k, v in re.findall(r'(\w+)\s*=\s*([^;]*);', body)})
+    return out
+
+
+def simpler(lines, sectors):
+    """The same map with fewer lines: without those that nobody can see or touch, and with straight runs in one piece."""
+    same = list(range(len(sectors)))
+
+    def root(n):
+        while same[n] != n:
+            same[n] = same[same[n]]
+            n = same[n]
+        return n
+    left = []
+    for l in lines:
+        if len(l) == 7 and not l[3] and not l[2] & 3 and l[5][4] == l[6][4] == '-':
+            f, b = l[5][5], l[6][5]
+            if f == b or sectors[f] == sectors[b] and sectors[f][24:] == b'\0\0':
+                same[root(f)] = root(b)
+                report['lines between equal sectors left out'] += 1
+                continue
+        left.append(l)
+    use = sorted({root(s[5]) for l in left for s in l[5:]})
+    index = {n: i for i, n in enumerate(use)}
+    for l in left:
+        for s in l[5:]:
+            s[5] = index[root(s[5])]
+
+    at = collections.defaultdict(list)
+    for l in left:
+        at[l[0]].append(l)
+        at[l[1]].append(l)
+    gone = set()
+    for v in list(at):
+        two = at[v]
+        if len(two) != 2 or two[0] is two[1]:
+            continue
+        a, b = two if two[0][1] == v else two[::-1]
+        if a[1] != v or b[0] != v or a[2:5] != b[2:5] or len(a) != len(b):
+            continue
+        ax, ay, bx, by = v[0] - a[0][0], v[1] - a[0][1], b[1][0] - v[0], b[1][1] - v[1]
+        if ax * by != ay * bx or ax * bx + ay * by <= 0:
+            continue
+        la, lb = (ax * ax + ay * ay) ** .5, (bx * bx + by * by) ** .5
+        textured = lambda s: s[2:5] != ['-'] * 3
+        if a[5][1:] != b[5][1:] or textured(a[5]) and round(b[5][0] - a[5][0] - la) % 64:
+            continue
+        if len(a) == 7 and (a[6][1:] != b[6][1:] or textured(a[6]) and round(a[6][0] - b[6][0] - lb) % 64):
+            continue
+        a[1] = b[1]             # a takes b's part
+        if len(a) == 7:
+            a[6][0] = b[6][0]
+        at[b[1]] = [a if l is b else l for l in at[b[1]]]
+        gone.add(id(b))
+        report['lines joined to the one before'] += 1
+    return [l for l in left if id(l) not in gone], [sectors[n] for n in use]
+
+
+def number(block, key, default=0):
+    return float(block.get(key, default))
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    for name in 'map', 'base', 'out':
+        ap.add_argument('--' + name, required=True)
+    ap.add_argument('--art', action='append', default=[], help='a WAD with more walls and flats; may be given again')
+    ap.add_argument('--thing', action='append', default=[], help='FROM=SPRITE:TO:OWN: things of type FROM become TO, whose sprite SPRITE gets the picture OWN')
+    ap.add_argument('--clear', type=float, default=0.5, help='two-sided middles with a lower alpha are left out, the others are opaque')
+    ap.add_argument('--shortest', type=float, default=0, help='join the ends of lines shorter than this')
+    a = ap.parse_args()
+
+    own, base = read_wad(a.map), read_wad(a.base)
+    palette = dict(base)['PLAYPAL'][:768]
+    arts = [Art(w, palette) for w in (own, base, *map(read_wad, a.art))]
+    m = parse(dict(own)['TEXTMAP'].decode('latin1'))
+    V, L, S, C, T = (m[k] for k in ('vertex', 'linedef', 'sidedef', 'sector', 'thing'))
+
+    # ---- pictures, made when first asked for
+    walls, flats, missing, cache = {}, {}, [], {}
+
+    def find(name):
+        """(picture, whether a wall texture)"""
+        if name not in cache:
+            for x in arts:
+                if name in x.walls:
+                    p = x.wall(name)
+                    if sum(c is not None for c in p.px) * 16 < len(p.px):
+                        continue        # an old Freedoom has patches of one pixel for those not drawn yet
+                    cache[name] = p, True
+                    break
+                if name in x.flats:
+                    cache[name] = Picture(64, 64, list(x.flats[name])), False
+                    break
+            else:
+                missing.append(name)
+                cache[name] = Picture(64, 64, [104 + ((x ^ y) >> 5 & 1) * 3 for y in range(64) for x in range(64)]), False
+        return cache[name]
+
+    def wall(name, masked):
+        name = name.upper()
+        if name in ('', '-'):
+            return '-'
+        p, _ = find(name)
+        key = name, masked and p.h < 128
+        if key not in walls:
+            if p.h > 128:
+                report[f'wall {name} cut from {p.h} rows to 128'] += 1
+            if p.h < 128 and not masked and 128 % p.h:
+                report[f'wall {name}, {p.h} rows, repeats at 128'] += 1
+            height = min(p.h, 128) if key[1] else 128
+            walls[key] = f'X{len(walls):04}', p.crop(p.w, height)
+        return walls[key][0]
+
+    def flat(name, turn):
+        name = name.upper()
+        if name == 'F_SKY1':
+            return name
+        quarters = round(turn / 90) % 4
+        if turn % 90:
+            report['planes turned by other than a quarter'] += 1
+            quarters = 0
+        raw = next((x.flats[name] for x in arts if name in x.flats), None)
+        if raw and not quarters:
+            flats[name] = raw
+            return name
+        key = name, quarters
+        if key not in flats:
+            flats[key] = f'Y{len(flats):04}', (Picture(64, 64, list(raw)) if raw else find(name)[0]).flat(quarters)
+        return flats[key][0]
+
+    # ---- vertices: whole units, equal ones joined
+    place = [(round(number(v, 'x')), round(number(v, 'y'))) for v in V]
+    joined = {}
+
+    def root(p):
+        while p in joined:
+            p = joined[p]
+        return p
+    if a.shortest:
+        for l in L:
+            p, q = (root(place[int(l[k])]) for k in ('v1', 'v2'))
+            if p != q and (p[0] - q[0]) ** 2 + (p[1] - q[1]) ** 2 < a.shortest ** 2:
+                joined[q] = p
+    points, lines = {}, []
+    sectors_of = lambda l: [int(S[int(l[k])]['sector']) for k in ('sidefront', 'sideback') if k in l]
+    for l in L:
+        p, q = (root(place[int(l[k])]) for k in ('v1', 'v2'))
+        if p == q:
+            report['lines of no length left out'] += 1
+            continue
+        lines.append((l, p, q))
+    doubles = collections.Counter(frozenset((p, q)) for _, p, q in lines)
+    report['lines on top of another'] = sum(n - 1 for n in doubles.values())
+
+    # ---- sides
+    def side(_, l, front):
+        block = S[int(l['sidefront' if front else 'sideback'])]
+        here = C[int(block['sector'])]
+        there = C[int(S[int(l['sideback' if front else 'sidefront'])]['sector'])] if 'sideback' in l else None
+        hf, hc = number(here, 'heightfloor'), number(here, 'heightceiling')
+        size = {}
+        if there is None:
+            size['mid'] = hc - hf
+        else:
+            of, oc = number(there, 'heightfloor'), number(there, 'heightceiling')
+            sky = here['textureceiling'].upper() == there['textureceiling'].upper() == 'F_SKY1'
+            size = {'top': 0 if sky else hc - oc, 'bottom': of - hf, 'mid': min(hc, oc) - max(hf, of)}
+        names, offsets = {}, {}
+        for part, key in (('top', 'texturetop'), ('bottom', 'texturebottom'), ('mid', 'texturemiddle')):
+            name = block.get(key, '-')
+            if part == 'mid' and there is not None and name != '-' and number(l, 'alpha', 1) < 1:
+                clear = number(l, 'alpha', 1) < a.clear
+                report['translucent sides ' + ('left out' if clear else 'made opaque')] += 1
+                name = '-' if clear else name
+            names[part] = name.upper() or '-'
+            offsets[part] = tuple(round(number(block, f'offset{c}') + number(block, f'offset{c}_{part}')) for c in 'xy')
+            if names[part] == '-':
+                size[part] = 0
+            elif size.get(part, 0) <= 0 and not number(here, 'id') and not (there and number(there, 'id')):
+                names[part] = '-'       # never seen: neither sector moves
+        seen = [p for p in ('mid', 'top', 'bottom') if size.get(p, 0) > 0]
+        best = max(seen, key=lambda p: size[p], default=None) or next((p for p in names if names[p] != '-'), 'mid')
+        if len({offsets[p] for p in seen}) > 1:
+            report['sides whose parts had different offsets'] += 1
+        if 'light' in block:
+            report['sides with their own light'] += 1
+        x, y = offsets[best] if any(n != '-' for n in names.values()) else (0, 0)
+        x = (x + 32768) % 65536 - 32768
+        return [x, y, names['top'], names['bottom'], names['mid'], int(block['sector'])]
+
+    # ---- lines
+    used = {int(number(s, 'id')) for s in C}
+    pair, next_tag = {}, max(used | {20000}) + 1
+    for l in L:             # line to line teleporters: Doom's have one number for both ends
+        if l.get('special') == '215':
+            ends = frozenset((l.get('id'), l.get('arg1')))
+            if ends not in pair:
+                pair[ends], next_tag = next_tag, next_tag + 1
+    kept = []
+    for l, p, q in lines:
+        two = 'sideback' in l
+        flags = sum(bit for bit, keys in ((1, ('blocking', 'blockeverything')), (2, ('blockmonsters',)), (8, ('dontpegtop',)), (16, ('dontpegbottom',)),
+                                          (32, ('secret',)), (128, ('dontdraw',))) if any(l.get(k) == 'true' for k in keys)) | 4 * two
+        special, tag = 0, 0
+        kind = int(l.get('special', 0))
+        arg = [int(number(l, f'arg{i}')) for i in range(5)]
+        if kind == 12:      # Door_Raise(tag, speed, delay): SR, the fast one
+            special, tag = 114, arg[0]
+        elif kind == 62:    # Plat_DownWaitUpStay(tag, speed, delay): SR, the fast one
+            special, tag = 123, arg[0]
+            report['lifts that no longer need a key'] += 'locknumber' in l
+        elif kind == 243:   # Exit_Normal
+            special = 52
+        elif kind == 215:   # Teleport_Line(own number, the other's, reversed): Boom's silent one
+            special, tag = 263 if arg[2] else 244, pair[frozenset((l.get('id'), l.get('arg1')))]
+        elif kind:
+            report[{9: 'Line_Horizon', 182: 'Line_Mirror', 209: 'Transfer_Heights'}.get(kind, f'special {kind}') + ' left out'] += 1
+        kept.append([p, q, flags, special, tag, *(side(None, l, k == 0) for k in range(1 + two))])
+
+    # ---- sectors and things
+    sectors = []
+    for s in C:
+        names = []
+        for plane in 'floor', 'ceiling':
+            names.append(flat(s['texture' + plane], number(s, 'rotation' + plane)).encode())
+            if number(s, 'xpanning' + plane) % 64 or number(s, 'ypanning' + plane) % 64:
+                report['planes that were shifted'] += 1
+            if number(s, 'xscale' + plane, 1) != 1 or number(s, 'yscale' + plane, 1) != 1:
+                report['planes that were scaled'] += 1
+            if number(s, 'light' + plane):
+                report['planes with their own light'] += 1
+        sectors.append(struct.pack('<hh8s8shHH', int(number(s, 'heightfloor')), int(number(s, 'heightceiling')), *names,
+                               min(255, int(number(s, 'lightlevel', 160))), 0, int(number(s, 'id'))))
+    kept, sectors = simpler(kept, sectors)
+    change, sprites = {}, []
+    for t in a.thing:
+        old, new = t.split('=')
+        sprite, to, picture = new.split(':')
+        change[int(old)] = int(to)
+        sprites += [(sprite + n[4:], b) for n, b in own if n[:4] == picture]
+    things = b''
+    for t in T:
+        on = lambda k: t.get(k) == 'true'
+        flags = (on('skill1') or on('skill2')) | on('skill3') << 1 | (on('skill4') or on('skill5')) << 2 | on('ambush') << 3 | (not on('single')) << 4
+        kind = int(t['type'])
+        things += struct.pack('<hhHHH', round(number(t, 'x')), round(number(t, 'y')), int(number(t, 'angle')) % 360, change.get(kind, kind), flags)
+    linedefs, sidedefs = b'', []
+    for p, q, flags, special, tag, *sides in kept:
+        nums = [0xffff, 0xffff]
+        for k, (x, y, top, bottom, mid, sector) in enumerate(sides):
+            nums[k] = len(sidedefs)
+            sidedefs.append(struct.pack('<hh8s8s8sH', x, y, wall(top, False).encode(), wall(bottom, False).encode(), wall(mid, len(sides) == 2).encode(), sector))
+        ends = [points.setdefault(v, len(points)) for v in (p, q)]
+        linedefs += struct.pack('<7H', *ends, flags, special, tag, *nums)
+    sector_count, sectors = len(sectors), b''.join(sectors)
+    vertexes = b''.join(struct.pack('<hh', *p) for p in points)
+    if max(len(sidedefs), len(linedefs) // 14, len(points)) >= 0xffff:
+        sys.exit('too many lines, sides or vertices')
+
+    # ---- the WAD: the base without its maps, with these pictures
+    out, skip = [], 0
+    b = dict(base)
+    t0 = b['TEXTURE1']
+    old = list(struct.unpack_from(f'<{struct.unpack_from("<i", t0)[0]}i', t0, 4))
+    entries = [t0[o:o + 22 + 10 * struct.unpack_from('<h', t0, o + 20)[0]] for o in old]
+    pn = b['PNAMES']
+    patches = [pn[4 + 8 * i:12 + 8 * i] for i in range(struct.unpack_from('<i', pn)[0])]
+    new_patches = []
+    for name, p in walls.values():
+        entries.append(struct.pack('<8sihhihhhhhh', name.encode(), 0, p.w, p.h, 0, 1, 0, 0, len(patches), 1, 0))
+        patches.append(('P' + name).encode().ljust(8, b'\0'))
+        new_patches.append(('P' + name, p.patch()))
+    at, offsets = 4 + 4 * len(entries), []
+    for e in entries:
+        offsets.append(at)
+        at += len(e)
+    b['TEXTURE1'] = struct.pack(f'<{1 + len(entries)}i', len(entries), *offsets) + b''.join(entries)
+    b['PNAMES'] = struct.pack('<i', len(patches)) + b''.join(patches)
+    new_flats = [v if isinstance(v, tuple) else (k, v) for k, v in flats.items()]
+    for group in FLAT_GROUPS:       # a whole animation, in order
+        if any(n in group for n, _ in new_flats):
+            new_flats = [f for f in new_flats if f[0] not in group] + [(n, next(x.flats[n] for x in arts if n in x.flats)) for n in group]
+    replaced = {n for n, _ in new_flats if n not in arts[1].flats}
+    for name, data in base:
+        if re.fullmatch(r'E\dM\d', name):
+            if name == 'E1M1':
+                out += [(name, b'')] + [(n, d) for n, d in zip(MAPLUMPS, (things, linedefs, b''.join(sidedefs), vertexes, b'', b'', b'', sectors, b'', b''))]
+            skip = 10
+            continue
+        if skip:
+            skip -= 1
+            continue
+        if name == 'P1_END':
+            out += new_patches
+        if name == 'S_END':
+            out += sprites
+        if name == 'F1_END':
+            out += [f for f in new_flats if f[0] in replaced]
+        out.append((name, b[name] if name in ('TEXTURE1', 'PNAMES') else data))
+    write_wad(a.out, out)
+
+    report['wall pictures'], report['flats'] = len(walls), len(new_flats)
+    print(f'{a.out}: {len(points)} vertices, {len(linedefs) // 14} lines, {len(sidedefs)} sides, {sector_count} sectors, {len(T)} things')
+    print('not found, a plain picture instead:', *missing or ['none'])
+    for k, n in sorted(report.items()):
+        print(f'  {k}: {n}')
+
+
+if __name__ == '__main__':
+    main()

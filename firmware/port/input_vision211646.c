@@ -25,6 +25,8 @@
 
 #include "doomdef.h"
 #include "global_data.h"
+#include "g_game.h"
+#include "doomstat.h"
 #include "plat.h"
 #include "plat_input.h"
 
@@ -112,6 +114,10 @@ void I_ProcessKeyEvents(void)
         else keys |= pulse_keys;
     }
 
+#if DOOM_ONE_MAP && !DOOM_BENCH
+    static int started;
+    if (_g->gamestate == GS_DEMOSCREEN && !started) { started = 1; G_DeferedInitNew(sk_medium, 1, 1); }
+#endif
 #if DOOM_BENCH
     plat_bench();
     return;
