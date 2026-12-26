@@ -11,7 +11,7 @@
 
 #include "plat.h"
 
-#define SAVE_FILE "APPS/doom.sav"
+#define SAVE_FILE "APPS/doom2026.sav"
 static unsigned char sram[1024] __attribute__((aligned(32)));
 
 void plat_load_saves(void)

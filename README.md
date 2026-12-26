@@ -3,7 +3,7 @@
 > **This branch, `upstream-2026`, is a trial**: the engine is the current GBADoom (doomhack/GBADoom `7763f5f`), drawing Doom's own 320 x 200 with the original status
 > bar, with all nine levels of the shareware episode. Its data file, `APPS/doom2026.wad`, is made with GBADoom's own converter, GbaWadUtil, and
 > [tools/pack_upstream.py](tools/pack_upstream.py), which says how. No recorded games, no reading of the original `doom1.wad` on the camera, no melting screen between
-> scenes. `make BENCH=1` in `firmware/` times six fixed views (`firmware/port/bench.c`), `make TOUR=5` plays through the nine levels by itself.
+> scenes. Its settings and saved games are in `APPS/doom2026.sav`. `make BENCH=1` in `firmware/` times six fixed views (`firmware/port/bench.c`), `make TOUR=5` plays through the nine levels by itself.
 > What follows describes the branch it comes from, `pure-rust`.
 
 > **This branch, `pure-rust`, builds for one camera: the Vision Print Camera 211646.** The game is still C, but nothing under it is: start-up, clock,
