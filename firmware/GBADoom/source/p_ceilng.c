@@ -422,16 +422,16 @@ int EV_CeilingCrushStop(const line_t* line)
 //
 void P_AddActiveCeiling(ceiling_t* ceiling)
 {
-    ceilinglist_t *old_head = _g->activeceilings;
-
-    ceilinglist_t *list = Z_Malloc(sizeof *list, PU_LEVEL, &_g->activeceilings);
+    /* Changed for the JT5295 port, as upstream's 011eb16: see P_AddActivePlat. */
+    ceilinglist_t *list = Z_Malloc(sizeof *list, PU_LEVEL, NULL);
     list->ceiling = ceiling;
     ceiling->list = list;
 
-    if ((list->next = old_head))
+    if ((list->next = _g->activeceilings))
         list->next->prev = &list->next;
 
-    list->prev = old_head;
+    list->prev = &_g->activeceilings;
+    _g->activeceilings = list;
 }
 
 //
@@ -449,7 +449,7 @@ void P_RemoveActiveCeiling(ceiling_t* ceiling)
 
   P_RemoveThinker(&ceiling->thinker);
 
-  if ((list->prev && (*list->prev = list->next)))
+  if ((*list->prev = list->next))
     list->next->prev = list->prev;
 
   Z_Free(list);
