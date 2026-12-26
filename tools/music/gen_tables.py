@@ -11,7 +11,7 @@ import math, struct, sys
 from pathlib import Path
 
 RATE, ENV_STEP = 16000, 16                    # output rate; samples between envelope updates (1 ms)
-TRACKS = ()      # scores to build in: none, they are in the game data (tools/pack_episode.py)
+TRACKS = ()      # scores to build in: none, they are in the game data (tools/pack_upstream.py)
 
 
 def carray(ctype, name, values, per_line=12, fmt='{}'):

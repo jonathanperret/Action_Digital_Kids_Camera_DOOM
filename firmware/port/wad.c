@@ -2,7 +2,7 @@
  * wad.c - the game data, from the memory card.
  *
  * GBADoom reaches lump data by pointer straight into the WAD (&doom_iwad[filepos]), which on the GBA is cartridge ROM. Here it is a buffer that holds
- * what one map needs. APPS/doom2026.wad has all nine maps of the shareware episode (tools/pack_upstream.py describes the file). What every map needs is
+ * what one map needs. APPS/doom.wad has all nine maps of the shareware episode (tools/pack_upstream.py describes the file). What every map needs is
  * read once, at the start, and stays in place, since the engine keeps pointers into it; the rest is read by plat_load_map(), called by P_SetupLevel
  * between two maps, when nothing of the last map is in use any more.
  *
@@ -20,7 +20,7 @@
 #define TABLE_ROOM  (24u * 1024u)
 #define PIECE       (32u * 1024u)       /* between two pieces USB, the watchdog and the speaker are served */
 #ifndef WAD_FILE
-#define WAD_FILE    "APPS/doom2026.wad"
+#define WAD_FILE    "APPS/doom.wad"
 #endif
 
 struct head  { char magic[8]; uint32_t lumps, groups, tables, crc, room, length; };
@@ -145,7 +145,7 @@ static int read_map(int map, uint32_t *bytes)
 static void wait_for_card(int e)
 {
     const char *what = e == PLATFORM_CARD_NONE ? "NO MEMORY CARD" : e == PLATFORM_CARD_UNREADABLE ? "CARD NOT READABLE"
-                     : e == PLATFORM_CARD_NOT_FOUND ? "DOOM2026.WAD MISSING" : e == PLATFORM_CARD_WRONG ? "WRONG DOOM2026.WAD"
+                     : e == PLATFORM_CARD_NOT_FOUND ? "DOOM.WAD MISSING" : e == PLATFORM_CARD_WRONG ? "WRONG DOOM.WAD"
                      : "CARD READ ERROR";
     printf("%s: %s (%d)\n", WAD_FILE, what, e);
     platform_card_unmount();
@@ -153,7 +153,8 @@ static void wait_for_card(int e)
     int shown = 0, held;
     /* The picture again while the gauge moves, and once after it. */
     while ((held = plat_input_wait()) || plat_ms() - t0 < 2000u) {
-        if (!shown || held) plat_status(what, "COPY DOOM2026.WAD TO", "APPS ON THE CARD", 1);
+        if (!shown || held) plat_status(what, e == PLATFORM_CARD_WRONG ? "COPY THE ONE MADE FOR" : "COPY DOOM.WAD TO",
+                                         e == PLATFORM_CARD_WRONG ? "THIS DOOM.ELF TO APPS" : "APPS ON THE CARD", 1);
         shown = 1;
         plat_poll();
     }

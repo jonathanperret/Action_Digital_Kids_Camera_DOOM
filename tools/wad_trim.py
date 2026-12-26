@@ -63,7 +63,6 @@ def resample(blob, target):
     pcm = blob[8:8 + count]
     n = max(2, len(pcm) * target // rate)
     out = bytearray(n)
-    # In whole numbers, so that firmware/port/wad_original.c gives the same bytes.
     for i in range(n):
         j, part = divmod(i * (len(pcm) - 1), n - 1)
         a = pcm[j]

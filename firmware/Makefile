@@ -51,7 +51,7 @@ CFLAGS := $(EXTRA_CFLAGS) -g -O2 -std=gnu23 -mappotech -fno-delayed-branch -fno-
     -Wno-missing-field-initializers -Wno-old-style-declaration -Wno-enum-conversion -Wno-uninitialized -Wno-maybe-uninitialized -Wno-switch -Wno-unused-parameter -Wno-array-bounds -Wno-stringop-overflow -DDOOM_STATS=$(DOOM_STATS) -DDOOM_TOUR=$(TOUR) -DDOOM_BENCH=$(BENCH) $(if $(BENCH_SPOTS),"-DBENCH_SPOTS=$(BENCH_SPOTS)") '-DSCREENPITCH=($(ROW)/2)'
 
 .PHONY: all clean FORCE
-all: $(BUILD)/doom.elf
+all: $(BUILD)/doom.elf $(BUILD)/doom.wad
 FORCE:
 
 $(BUILD)/doom.elf: $(BUILD)/doom-linked.elf $(THUMBNAIL)
@@ -82,6 +82,12 @@ $(SMALL:%=$(BUILD)/doom/%.c.o): CFLAGS += -Os
 
 $(BUILD)/doom:
 	mkdir -p $@
+
+# The converter needs Qt, so what it makes is kept in wad/ (wad/README.md).
+CONVERTED := ../wad/doom1_converted.wad
+PACK      := ../tools/pack_upstream.py
+$(BUILD)/doom.wad: $(PACK) ../tools/wad_trim.py $(CONVERTED) $(MUSIC_WAD) $(GBA)/include/info.h $(GBA)/source/info.c $(GBA)/include/sounds.h $(GBA)/source/sounds.c | $(BUILD)/doom
+	python3 $(PACK) --converted $(CONVERTED) --raw $(MUSIC_WAD) --engine $(GBA) --out $@
 
 clean:
 	rm -rf $(BUILD)

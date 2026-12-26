@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Make the game data that DOOM reads from the memory card, for the GBADoom of 2026: all nine maps of the shareware episode.
+"""Make the game data that DOOM reads from the memory card, for GBADoom 7763f5f: all nine maps of the shareware episode.
 
     GbaWadUtil -in doom1.wad -out converted.wad
-    python3 tools/pack_upstream.py --converted converted.wad --raw doom1.wad --engine firmware/GBADoom --out doom2026.wad [--sound-rate 8000]
+    python3 tools/pack_upstream.py --converted converted.wad --raw doom1.wad --engine firmware/GBADoom --out doom.wad [--sound-rate 8000]
 
 GbaWadUtil is the converter that comes with GBADoom (tools/GbaWadUtil there). From doom1.wad itself come what it changes or leaves out and we want as id Software
 made it: the music, the full-screen pictures of 320 x 200 (the converter makes them 240 x 160), the status bar and its large numbers.

@@ -14,7 +14,7 @@
  * sound menu apply here, in the mixer.
  *
  * Sample data is not copied: DOOM's DS* lumps are read straight out of the WAD in RAM. The game data has the sounds
- * resampled to 8 kHz (tools/pack_episode.py), mixed here at 16 kHz.
+ * at the rate of the converted file (tools/pack_upstream.py), mixed here at 16 kHz.
  */
 #include <stdint.h>
 #include <string.h>

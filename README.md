@@ -1,19 +1,22 @@
 # DOOM on two Action digital camera's for kids
 
-> **This branch, `upstream-2026`, is a trial**: the engine is the current GBADoom (doomhack/GBADoom `7763f5f`), drawing Doom's own 320 x 200 with the original status
-> bar, with all nine levels of the shareware episode. Its data file, `APPS/doom2026.wad`, is made with GBADoom's own converter, GbaWadUtil, and
-> [tools/pack_upstream.py](tools/pack_upstream.py), which says how. No recorded games, no reading of the original `doom1.wad` on the camera, no melting screen between
-> scenes. Its settings and saved games are in `APPS/doom2026.sav`. `make BENCH=1` in `firmware/` times six fixed views (`firmware/port/bench.c`), `make TOUR=5` plays through the nine levels by itself.
-> What follows describes the branch it comes from, `pure-rust`.
-
-> **This branch, `pure-rust`, builds for one camera: the Vision Print Camera 211646.** The game is still C, but nothing under it is: start-up, clock,
+> **This branch, `upstream-2026`, builds for one camera: the Vision Print Camera 211646.** The engine is GBADoom at commit
+> [`7763f5f`](https://github.com/doomhack/GBADoom/commit/7763f5f), drawing the screen's 320 x 240 one to one: DOOM's original status bar of 320 x 32, and above it a 3D
+> view of 320 x 208 (160 columns two pixels wide) with a vertical projection of 192, which has DOOM's intended 4:3 proportions. The title, the menus, the intermission and
+> the end screens are DOOM's own 320 x 200, centred. The game is C, but nothing under it is: start-up, clock,
 > screen, sound, keys, USB link, heap and the way back to the launcher are the Rust library `rust-sdk/doom-platform` of
-> [vision-print-cam](https://github.com/jonathanperret/vision-print-cam), through its one header, `platform.h`. No `appotech-sdk`, TinyUSB or FatFs. The
-> game data, all nine levels of the shareware episode, is read from the memory card a level at a time ([wad/README.md](wad/README.md)), and the program runs from RAM. A demo of Doom 1.9 (`doom -record`; version
-> 109, 64 KB at most) put on the card as `APPS/doom.lmp` plays after the title, tic for tic as in the original (`firmware/port/demo.c`; checked against Chocolate Doom with
-> `tools/demo_compare.py`). To build it: `make -C doom/image` in vision-print-cam, or `make VPC=/path/to/vision-print-cam
-> PREFIX=/path/to/the/C/compiler` in `firmware/`. The two cameras below, which need the C SDK, are on the other branches; the rest of this page, `docs/`, and the
-> scripts of `tools/` that launch, install or talk to those builds (all but `pack_episode.py`, `wad_trim.py`, `music/`, `e1maps/` and
+> [vision-print-cam](https://github.com/jonathanperret/vision-print-cam), through its one header, `platform.h`.
+>
+> The game data, all nine levels of the shareware episode, is `APPS/doom.wad` on the memory card, read a level at a time
+> ([wad/README.md](wad/README.md)); saved games and settings are in `APPS/doom.sav`, in the format of the earlier branches. The program runs from RAM. No recorded games, and the original
+> `doom1.wad` is not read on the camera.
+>
+> To build both files: `make -C doom/image` in vision-print-cam, or `make VPC=/path/to/vision-print-cam PREFIX=/path/to/the/C/compiler` in `firmware/`.
+> `make BENCH=1` times six fixed views (`firmware/port/bench.c`); `make TOUR=5` plays through the nine levels by itself (`firmware/port/tour.c`);
+> [tools/view_tables.py](tools/view_tables.py) makes the renderer's tables for the size of the view.
+>
+> The two cameras below, which need the C SDK, are on the other branches; the rest of this page, `docs/`, and the
+> scripts of `tools/` that launch, install or talk to those builds (all but `pack_upstream.py`, `wad_trim.py`, `view_tables.py`, `music/`, `e1maps/` and
 > `tests/`) are about them. `tools/camtest.py` of vision-print-cam presses the keys and takes pictures of the screen here.
 
 <img src="images/doom-ingame-on-hardware.jpg" width="440" alt="DOOM running on both cameras">
