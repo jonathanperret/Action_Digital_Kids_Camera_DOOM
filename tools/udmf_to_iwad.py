@@ -342,6 +342,16 @@ def main():
             ends = frozenset((l.get('id'), l.get('arg1')))
             if ends not in pair:
                 pair[ends], next_tag = next_tag, next_tag + 1
+    portal, ends = {}, collections.Counter()
+    for l in L:
+        if l.get('special') == '156' and 'sideback' in l and l.get('arg2', '0') != '0':
+            ends[tuple(sorted((l.get('id', '0'), l.get('arg0', '0'))))] += 1
+    for k, n in ends.items():
+        if n == 2:
+            portal[k], next_tag = next_tag, next_tag + 1
+        else:
+            report['portals that are not a pair of lines left out'] += n
+    report['portals'] = len(portal)
     kept = []
     for l, p, q in lines:
         two = 'sideback' in l
@@ -357,6 +367,8 @@ def main():
             report['lifts that no longer need a key'] += 'locknumber' in l
         elif kind == 243:   # Exit_Normal
             special = 52
+        elif kind == 156 and tuple(sorted((l.get('id'), l.get('arg0')))) in portal:     # Line_SetPortal, of two lines that show each other
+            special, tag = 244, portal[tuple(sorted((l.get('id'), l.get('arg0'))))]
         elif kind == 215:   # Teleport_Line(own number, the other's, reversed): Boom's silent one
             special, tag = 263 if arg[2] else 244, pair[frozenset((l.get('id'), l.get('arg1')))]
         elif kind:

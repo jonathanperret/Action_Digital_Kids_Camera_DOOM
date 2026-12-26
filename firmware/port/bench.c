@@ -92,7 +92,7 @@ int plat_bench(void)
     mobj_t *mo = _g->player.mo;
 #ifdef BENCH_SCAN
     scan(mo);
-    return;
+    return 1;
 #endif
     uint32_t views = 0, frames = 0;
     for (unsigned i = 0; i < sizeof spots / sizeof *spots; i++) {
@@ -101,7 +101,8 @@ int plat_bench(void)
         mo->y = spots[i].y << FRACBITS;
         mo->angle = spots[i].angle * (ANG90 / 90);
         P_SetThingPosition(mo);
-        mo->z = mo->sector->floorheight;
+        mo->z = mo->floorz = mo->sector->floorheight;
+        mo->ceilingz = mo->sector->ceilingheight;
         _g->player.viewz = mo->z + (41 << FRACBITS);
         bench_drawsegs = bench_vissprites = bench_openings = 0;
         R_RenderPlayerView(&_g->player);
