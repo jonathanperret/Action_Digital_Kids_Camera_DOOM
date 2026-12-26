@@ -119,8 +119,7 @@ void I_ProcessKeyEvents(void)
     if (_g->gamestate == GS_DEMOSCREEN && !started) { started = 1; G_DeferedInitNew(sk_medium, 1, 1); }
 #endif
 #if DOOM_BENCH
-    plat_bench();
-    return;
+    if (!plat_bench()) return;
 #endif
 #if DOOM_TOUR
     keys = tour_keys();

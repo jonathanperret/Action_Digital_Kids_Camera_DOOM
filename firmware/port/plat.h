@@ -48,6 +48,6 @@ void plat_sram_read(void *to, unsigned size, unsigned offset);
 void plat_sram_write(const void *from, unsigned size, unsigned offset);
 
 /* For tests (bench.c). */
-void plat_bench(void);
+int plat_bench(void);
 
 #endif

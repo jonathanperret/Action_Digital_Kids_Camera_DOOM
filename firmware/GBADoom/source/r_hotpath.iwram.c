@@ -123,6 +123,32 @@ static byte solidcol[MAX_SCREENWIDTH];
 
 static byte spanstart[MAX_SCREENHEIGHT];                // killough 2/8/98
 
+/* Changed for the JT5295 port: line portals. Boom's silent line teleporter (type 244) shows what is behind its other line. Such a line is drawn as an opening
+ * that hides what is behind it, and the rows it leaves free in each column are kept; then the map is drawn again in them, from where the teleporter would put the
+ * viewer (R_RenderPortals). The limits: PORTAL_DEPTH portals one behind another and MAXPORTALS at once. A line beyond them is an ordinary one, so the sector
+ * behind it is seen: it has to be there in any case, deep enough for the player's radius. Shots, sight and sound do not go through. */
+#ifndef PORTAL_DEPTH
+#define PORTAL_DEPTH 3
+#endif
+#define PORTAL_LINE 244
+#define MAXPORTALS  8
+
+typedef struct portal_s
+{
+    const line_t* line;
+    int minx, maxx;
+    short top[SCREENWIDTH], bottom[SCREENWIDTH];    // the rows between them are free, as with ceilingclip and floorclip
+} portal_t;
+
+static portal_t portals[MAXPORTALS];
+static int num_portals, first_portal;   // those of the view being drawn begin at first_portal
+static int portal_depth;
+static portal_t* line_portal;           // the line being drawn is this one
+static const portal_t* window;          // the view being drawn is seen through this one
+static const line_t* window_exit;       // and nothing behind this line is
+static drawseg_t* first_drawseg;
+static int first_vissprite;
+
 
 static const seg_t     *curline;
 static const side_t *sidedef;
@@ -1052,7 +1078,7 @@ static void R_BuildDrawsegClip(void)
     const drawseg_t* drawsegs = _g->drawsegs;
     unsigned int n = 0;
 
-    for (const drawseg_t* ds = drawsegs; ds < ds_p; ds++)
+    for (const drawseg_t* ds = first_drawseg; ds < ds_p; ds++)
     {
         if (!ds->silhouette && !ds->maskedtexturecol)
             continue;
@@ -1174,6 +1200,15 @@ static void R_DrawSprite (const vissprite_t* spr)
                 if (cliptop[x] == -1)
                     cliptop[x] = ds->sprtopclip[x];
             }
+        }
+    }
+
+    if (window)
+    {
+        for (int x = sx1; x <= sx2; x++)
+        {
+            clipbot[x] = min(clipbot[x], window->bottom[x]);
+            cliptop[x] = max(cliptop[x], window->top[x]);
         }
     }
 
@@ -1316,14 +1351,14 @@ static int compare (const void* l, const void* r)
 
 static void R_SortVisSprites (void)
 {
-    int i = num_vissprite;
+    int i = num_vissprite - first_vissprite;
 
     if (i)
     {
         while (--i>=0)
-            vram1_spare->vissprite_ptrs[i] = _g->vissprites+i;
+            vram1_spare->vissprite_ptrs[i] = _g->vissprites+first_vissprite+i;
 
-        qsort(vram1_spare->vissprite_ptrs, num_vissprite, sizeof (vissprite_t*), compare);
+        qsort(vram1_spare->vissprite_ptrs, num_vissprite - first_vissprite, sizeof (vissprite_t*), compare);
     }
 }
 
@@ -1335,16 +1370,16 @@ static void R_DrawMasked(void)
 {
     int i;
     drawseg_t *ds;
-    drawseg_t* drawsegs = _g->drawsegs;
+    drawseg_t* drawsegs = first_drawseg;
 
 
     R_SortVisSprites();
 
-    if (num_vissprite)
+    if (num_vissprite > first_vissprite)
         R_BuildDrawsegClip();
 
     // draw all vissprites back to front
-    for (i = num_vissprite ;--i>=0; )
+    for (i = num_vissprite - first_vissprite ;--i>=0; )
         R_DrawSprite(vram1_spare->vissprite_ptrs[i]);         // killough
 
     // render any remaining masked mid textures
@@ -1356,7 +1391,8 @@ static void R_DrawMasked(void)
         if (ds->maskedtexturecol)
             R_RenderMaskedSegRange(ds, ds->x1, ds->x2);
 
-    R_DrawPlayerSprites ();
+    if (!window)
+        R_DrawPlayerSprites ();
 }
 
 
@@ -1764,10 +1800,20 @@ static vissprite_t *R_NewVisSprite(void)
 // Generates a vissprite for a thing if it might be visible.
 //
 
+// Is this point, in map units, on the line or behind it?
+static inline __attribute__((always_inline)) bool R_BehindLine(const line_t* l, int x, int y)
+{
+    return l->dx * (y - l->v1.y) >= l->dy * (x - l->v1.x);
+}
+
 static void R_ProjectSprite (mobj_t* thing, int lightlevel)
 {
     const fixed_t fx = thing->x;
     const fixed_t fy = thing->y;
+
+    if (window_exit && R_BehindLine(window_exit, fx >> FRACBITS, fy >> FRACBITS))
+        return;
+
     const fixed_t fz = thing->z;
 
     const fixed_t tr_x = fx - viewx;
@@ -2418,7 +2464,7 @@ static R_BSP_OPT void R_StoreWallRange(const int start, const int stop)
         ds_p->sprtopclip = ds_p->sprbottomclip = NULL;
         ds_p->silhouette = 0;
 
-        if(linedata->r_flags & RF_CLOSED)
+        if(line_portal || linedata->r_flags & RF_CLOSED)
         { /* cph - closed 2S line e.g. door */
             // cph - killough's (outdated) comment follows - this deals with both
             // "automap fixes", his and mine
@@ -2522,6 +2568,9 @@ static R_BSP_OPT void R_StoreWallRange(const int start, const int stop)
         rw_lightlevel = frontsector->lightlevel;
     }
 
+    if (line_portal)
+        markfloor = markceiling = true;     // what is behind is drawn from elsewhere
+
     // if a floor / ceiling plane is on the wrong side of the view
     // plane, it is definitely invisible and doesn't need to be marked.
     if (frontsector->floorheight >= viewz)       // above view plane
@@ -2585,6 +2634,20 @@ static R_BSP_OPT void R_StoreWallRange(const int start, const int stop)
 
     didsolidcol = 0;
     R_RenderSegLoop(rw_x);
+
+    if (line_portal)
+    {
+        for (int x = start; x <= stop; x++)
+        {
+            if (oam_spare->ceilingclip[x] + 1 >= oam_spare->floorclip[x])
+                continue;
+
+            line_portal->top[x] = oam_spare->ceilingclip[x];
+            line_portal->bottom[x] = oam_spare->floorclip[x];
+            line_portal->minx = min(line_portal->minx, x);
+            line_portal->maxx = max(line_portal->maxx, x);
+        }
+    }
 
     /* cph - if a column was made solid by this wall, we _must_ save full clipping info */
     if (backsector && didsolidcol)
@@ -2741,8 +2804,35 @@ static R_BSP_OPT void R_ClipWallSegment(int first, int last, bool solid)
 // and adds any visible pieces to the line list.
 //
 
+// The portal of a line, NULL if there is none left. The line may be in several segs.
+static __attribute__((noinline)) portal_t* R_PortalOfLine(const line_t* line)
+{
+    for (int i = first_portal; i < num_portals; i++)
+        if (portals[i].line == line)
+            return &portals[i];
+
+    if (portal_depth >= PORTAL_DEPTH || num_portals == MAXPORTALS)
+        return NULL;
+
+    portal_t* p = &portals[num_portals++];
+    p->line = line;
+    p->minx = SCREENWIDTH;
+    p->maxx = -1;
+
+    for (int x = 0; x < SCREENWIDTH; x++)
+    {
+        p->top[x] = viewheight;
+        p->bottom[x] = -1;
+    }
+
+    return p;
+}
+
 static R_BSP_OPT void R_AddLine (const seg_t *line)
 {
+    if (window_exit && R_BehindLine(window_exit, line->v1.x, line->v1.y) && R_BehindLine(window_exit, line->v2.x, line->v2.y))
+        return;
+
     const fixed_t v1x = (fixed_t)line->v1.x << FRACBITS;
     const fixed_t v1y = (fixed_t)line->v1.y << FRACBITS;
 
@@ -2818,6 +2908,16 @@ static R_BSP_OPT void R_AddLine (const seg_t *line)
 
     if (linedata->r_validcount != (_g->gametic & RF_VALIDMASK))
         R_RecalcLineFlags();
+
+    // Seen from its front: the seg has the direction of the line.
+    if (linedef->const_special == PORTAL_LINE && !(linedata->r_flags & RF_CLOSED)
+            && (line->v2.x - line->v1.x) * linedef->dx + (line->v2.y - line->v1.y) * linedef->dy > 0
+            && (line_portal = R_PortalOfLine(linedef)))
+    {
+        R_ClipWallSegment (x1, x2, true);
+        line_portal = NULL;
+        return;
+    }
 
     if (linedata->r_flags & RF_IGNORE)
         return;
@@ -3107,9 +3207,10 @@ static void R_DrawPlanes (void)
 // At begining of frame.
 //
 
+static void R_FreePlanes(void);
+
 static void R_ClearPlanes(void)
 {
-    int i;
 
     // opening / clipping determination
     // 32 bit DMA fill with the short value in both halves of the word.
@@ -3120,14 +3221,112 @@ static void R_ClearPlanes(void)
     BlockSet(oam_spare->ceilingclip, 0xffffffff, sizeof(oam_spare->ceilingclip));
 
 
-    for (i=0;i<MAXVISPLANES;i++)    // new code -- killough
+    R_FreePlanes();
+
+    _g->lastopening = _g->openings;
+}
+
+static void R_FreePlanes(void)
+{
+    for (int i=0;i<MAXVISPLANES;i++)    // new code -- killough
         for (*_g->freehead = _g->visplanes[i], _g->visplanes[i] = NULL; *_g->freehead; )
             _g->freehead = &(*_g->freehead)->next;
 
-    _g->lastopening = _g->openings;
-
     basexscale = FixedMul(viewsin,iprojection);
     baseyscale = FixedMul(viewcos,iprojection);
+}
+
+// Where one stands on the line: the teleporter keeps the height above this, so that a portal can be in the middle of stairs.
+static fixed_t R_StepHeight(const line_t* l)
+{
+    return max(LN_FRONTSECTOR(l)->floorheight, LN_BACKSECTOR(l)->floorheight);
+}
+
+// Moves the view as EV_SilentLineTeleport moves the player: from the first line to the second one, whose ends are the other way round.
+static void R_MoveView(const line_t* from, const line_t* to)
+{
+    const angle_t turn = ANG180 + R_PointToAngle2(0, 0, to->dx << FRACBITS, to->dy << FRACBITS) - R_PointToAngle2(0, 0, from->dx << FRACBITS, from->dy << FRACBITS);
+    const fixed_t s = finesine[turn>>ANGLETOFINESHIFT], c = finecosine[turn>>ANGLETOFINESHIFT];
+    const fixed_t x = viewx - (from->v1.x << FRACBITS), y = viewy - (from->v1.y << FRACBITS);
+
+    viewx = (to->v2.x << FRACBITS) + FixedMul(x, c) - FixedMul(y, s);
+    viewy = (to->v2.y << FRACBITS) + FixedMul(y, c) + FixedMul(x, s);
+    viewz += R_StepHeight(to) - R_StepHeight(from);
+    viewangle += turn;
+    viewsin = finesine[viewangle>>ANGLETOFINESHIFT];
+    viewcos = finecosine[viewangle>>ANGLETOFINESHIFT];
+}
+
+static const line_t* R_PortalExit(const line_t* line)
+{
+    for (int i = -1; (i = P_FindLineFromLineTag(line, i)) >= 0; )
+        if (_g->lines + i != line && _g->lines[i].sidenum[1] != NO_INDEX)
+            return _g->lines + i;
+
+    return NULL;
+}
+
+// What is seen through the portals of the view that has just been drawn, whose own sprites come after this. The drawsegs, vissprites and openings of that view
+// stay: these views use what is left of them, one after the other.
+static void R_RenderPortals(void)
+{
+    const int first = first_portal, last = num_portals;
+
+    for (int i = first; i < last; i++)
+    {
+        const portal_t* const p = &portals[i];
+        const line_t* const exit = R_PortalExit(p->line);
+
+        if (p->minx > p->maxx || !exit)
+            continue;
+
+        const fixed_t x0 = viewx, y0 = viewy, z0 = viewz, sin0 = viewsin, cos0 = viewcos;
+        const angle_t angle0 = viewangle;
+        const portal_t* const window0 = window;
+        const line_t* const exit0 = window_exit;
+        drawseg_t *const first_drawseg0 = first_drawseg, *const ds0 = ds_p;
+        const int first_vissprite0 = first_vissprite, vissprites0 = num_vissprite;
+        short* const opening0 = _g->lastopening;
+
+        R_MoveView(p->line, exit);
+        window = p;
+        window_exit = exit;
+        first_drawseg = ds_p;
+        first_vissprite = num_vissprite;
+        first_portal = num_portals;
+        portal_depth++;
+        _g->validcount++;       // the sprites of a sector once for each view
+
+        for (int x = 0; x < SCREENWIDTH; x++)
+        {
+            solidcol[x] = p->top[x] + 1 >= p->bottom[x];
+            oam_spare->ceilingclip[x] = p->top[x];
+            oam_spare->floorclip[x] = p->bottom[x];
+        }
+
+        R_FreePlanes ();
+        R_RenderBSPNode (numnodes-1);
+        R_DrawPlanes ();
+        R_RenderPortals ();
+        R_DrawMasked ();
+
+        portal_depth--;
+        num_portals = last;
+        first_portal = first;
+        num_vissprite = vissprites0;
+        first_vissprite = first_vissprite0;
+        ds_p = ds0;
+        first_drawseg = first_drawseg0;
+        _g->lastopening = opening0;
+        window = window0;
+        window_exit = exit0;
+        viewx = x0;
+        viewy = y0;
+        viewz = z0;
+        viewsin = sin0;
+        viewcos = cos0;
+        viewangle = angle0;
+    }
 }
 
 //
@@ -3150,11 +3349,16 @@ void R_RenderPlayerView (player_t* player)
     R_ClearDrawSegs ();
     R_ClearPlanes ();
     R_ClearSprites ();
+    first_drawseg = ds_p;
+    num_portals = 0;
 
     // The head node is the last node output.
     R_RenderBSPNode (numnodes-1);
 
     R_DrawPlanes ();
+
+    if (num_portals)
+        R_RenderPortals ();
 
     R_DrawMasked ();
 }

@@ -81,11 +81,12 @@ static void scan(mobj_t *mo)
 }
 #endif
 
-void plat_bench(void)
+/* 1: it is over, and the game can be played. */
+int plat_bench(void)
 {
     static int asked, done;
     if (_g->gamestate == GS_DEMOSCREEN && !asked) { asked = 1; G_DeferedInitNew(sk_hard, 1, 1); }
-    if (_g->gamestate != GS_LEVEL || _g->leveltime < 40 || done) return;
+    if (_g->gamestate != GS_LEVEL || _g->leveltime < 40 || done) return done;
     done = 1;
     printf("BENCH zone: %u bytes free\n", zone_free());
     mobj_t *mo = _g->player.mo;
@@ -123,5 +124,6 @@ void plat_bench(void)
     }
     const unsigned n = sizeof spots / sizeof *spots;
     printf("BENCH mean of %u: view %u us, whole picture %u us\nBENCH end\n", n, us(views) / n, us(frames) / n);
+    return 1;
 }
 #endif
