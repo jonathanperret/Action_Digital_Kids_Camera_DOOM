@@ -389,15 +389,16 @@ int EV_StopPlat(const line_t* line)
 //
 void P_AddActivePlat(plat_t* plat)
 {
-    platlist_t* old_head = _g->activeplats;
-
-    platlist_t *list = Z_Malloc(sizeof *list, PU_LEVEL, &_g->activeplats);
+    /* Changed for the JT5295 port, as upstream's 11f9914: the first entry's prev points to the head of the list, and the entries have no owner, or freeing one
+     * would clear the head. */
+    platlist_t *list = Z_Malloc(sizeof *list, PU_LEVEL, NULL);
     list->plat = plat;
     plat->list = list;
-    if ((list->next = old_head))
+    if ((list->next = _g->activeplats))
         list->next->prev = &list->next;
 
-    list->prev = old_head;
+    list->prev = &_g->activeplats;
+    _g->activeplats = list;
 }
 
 //
@@ -415,7 +416,7 @@ void P_RemoveActivePlat(plat_t* plat)
 
   P_RemoveThinker(&plat->thinker);
 
-  if (list->prev && (*list->prev = list->next))
+  if ((*list->prev = list->next))
     list->next->prev = list->prev;
 
   Z_Free(list);

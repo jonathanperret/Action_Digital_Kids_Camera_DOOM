@@ -327,18 +327,11 @@ void S_ResumeSound(void)
     }
 }
 
+/* Changed for the JT5295 port, as upstream's 7763f5f: the mixer knows. The test of the length in tics was the wrong way round, and a channel was free again
+ * as soon as its sound had started. */
 static boolean S_SoundIsPlaying(int cnum)
 {
-    const channel_t* channel = &_g->channels[cnum];
-
-    if(channel->sfxinfo)
-    {
-        int ticknow = _g->gametic;
-
-        return (channel->tickend < ticknow);
-    }
-
-    return false;
+    return _g->channels[cnum].sfxinfo && I_SoundIsPlaying(cnum);
 }
 
 //
@@ -361,7 +354,7 @@ void S_UpdateSounds(void* listener_p)
 		
 		if ((sfx = c->sfxinfo))
 		{
-            if (S_SoundIsPlaying(c->handle))
+            if (S_SoundIsPlaying(cnum))
 			{
 				// initialize parameters
                 int volume = _g->snd_SfxVolume;

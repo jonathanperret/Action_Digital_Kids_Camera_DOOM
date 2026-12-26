@@ -10,6 +10,9 @@
  * MIX_BLOCK / 16000 s = 64 ms, which is also the longest the engine may go without polling before the DAC runs dry
  * (it is then started again, and that is counted; the stats line prints it).
  *
+ * The speaker's own level is that of the camera's settings, which the platform library reads when the card is mounted. The two levels of the game's
+ * sound menu apply here, in the mixer.
+ *
  * Sample data is not copied: DOOM's DS* lumps are read straight out of the WAD in RAM. The game data has the sounds
  * resampled to 8 kHz (tools/pack_episode.py), mixed here at 16 kHz.
  */
@@ -34,7 +37,6 @@ const int snd_samplerate = 16000;
 #define MIX_RATE       16000u
 #define MIX_BLOCK      1024u                       /* samples per DMA block: 64 ms */
 #define NUM_CHANNELS   MAX_CHANNELS
-#define OUTPUT_VOLUME  70u                         /* speaker volume, percent */
 
 typedef struct {
     const uint8_t *data;      /* unsigned 8-bit PCM inside the WAD */
@@ -112,6 +114,11 @@ int I_StartSound(int id, int channel, int vol, int sep)
     return channel;
 }
 
+int I_SoundIsPlaying(int channel)
+{
+    return channel >= 0 && channel < NUM_CHANNELS && chans[channel].active;
+}
+
 static void mix_block(int16_t *dst)
 {
     int any = mus_playing();
@@ -162,7 +169,6 @@ void I_InitSound(void)
     for (unsigned i = 0; i < NUM_CHANNELS; i++) chans[i].active = 0;
     for (unsigned i = 0; i < NUMSFX; i++) lump_cache[i] = -2;
     if (!platform_speaker_start()) { lprintf(LO_INFO, "I_InitSound: audio init failed, sound off"); return; }
-    platform_speaker_volume(OUTPUT_VOLUME);
     mus_init(genmidi_instruments);
     sound_ready = 1;
     platform_on_service(plat_audio_poll);
