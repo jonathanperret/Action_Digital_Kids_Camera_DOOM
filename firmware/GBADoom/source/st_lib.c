@@ -34,16 +34,18 @@
 
 #include "doomdef.h"
 #include "v_video.h"
+#include "w_wad.h"
 #include "st_stuff.h"
 #include "st_lib.h"
-#include "st_gfx.h"
 #include "i_system_e32.h"
 #include "global_data.h"
 
 #include "gba_functions.h"
 
-// The status bar is drawn at full GBA resolution: bytes per screen row.
+// The status bar is drawn at full resolution: bytes per row of it.
 #define ST_PITCH (SCREENWIDTH*2)
+
+static byte st_background[ST_PITCH * ST_HEIGHT] __attribute__((aligned(4)));
 
 //
 // STlib_growArea()
@@ -87,7 +89,7 @@ static void STlib_copyArea(const st_area_t* a, const byte* src, int firstrow)
     for (int h = a->h; h; h--)
     {
         BlockCopy16(dest, src, a->w);
-        dest += ST_PITCH;
+        dest += SCREENPITCH*2;
         src += ST_PITCH;
     }
 }
@@ -104,7 +106,7 @@ static bool STlib_needsDraw(st_area_t* a, bool changed, bool refresh)
     if (changed || refresh)
     {
         if (!refresh)
-            STlib_copyArea(a, gfx_stbar, ST_Y);
+            STlib_copyArea(a, st_background, ST_Y);
 
         a->pending = !refresh;
         return true;
@@ -272,11 +274,33 @@ void STlib_updateMultIcon (st_multicon_t* mi, bool refresh)
     }
 }
 
+/* Changed for the JT5295 port: Doom's own bar, put together from its patches the first time, with what never changes on it. */
+static void ST_makeBackground(void)
+{
+    const patch_t* percent = W_CacheLumpName("STTPRCNT");
+
+    V_DrawPatchNoScale(ST_X, ST_Y, (const patch_t*)W_CacheLumpName("STBAR"));
+    V_DrawPatchNoScale(ST_ARMSBGX, ST_ARMSBGY, (const patch_t*)W_CacheLumpName("STARMS"));
+    V_DrawPatchNoScale(ST_HEALTHX, ST_HEALTHY, percent);
+    V_DrawPatchNoScale(ST_ARMORX, ST_ARMORY, percent);
+
+    const byte* from = (const byte*)&_g->screens[0].data[ScreenYToOffset(ST_Y)];
+
+    for (int y = 0; y < ST_HEIGHT; y++)
+        BlockCopy(&st_background[y * ST_PITCH], &from[y * SCREENPITCH*2], ST_PITCH);
+}
+
 static const st_area_t st_wholebar = {0, ST_Y, ST_PITCH, ST_HEIGHT, false};
 
 void ST_refreshBackground(void)
 {
-    STlib_copyArea(&st_wholebar, gfx_stbar, ST_Y);
+    static bool made;
+
+    if (!made)
+        ST_makeBackground();
+    made = true;
+
+    STlib_copyArea(&st_wholebar, st_background, ST_Y);
 }
 
 void ST_copyFromFront(void)

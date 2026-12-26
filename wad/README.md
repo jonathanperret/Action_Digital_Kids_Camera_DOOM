@@ -18,8 +18,8 @@ The converter's current version writes a format that this engine does not read.
 ## The original, read on the camera
 
 [`firmware/port/wad_original.c`](../firmware/port/wad_original.c) does on the camera all that is described below: it finds out what each level needs, puts four of the
-level's tables in the engine's layout, and resamples the sounds. The few lumps that only GBADoom has (the lighter colours, some words of the menu, the red numbers;
-18 KB) are in the program ([`tools/wad_extras.py`](../tools/wad_extras.py)). It takes no more RAM for data than the converted file.
+level's tables in the engine's layout, and resamples the sounds. The few lumps that only GBADoom has (the lighter colours, some words of the menu;
+17 KB) are in the program ([`tools/wad_extras.py`](../tools/wad_extras.py)). It takes no more RAM for data than the converted file.
 
 Checked in the emulator on 2026-12-26: for all nine levels the same lumps are loaded, byte for byte, as from the converted file (`make WAD_SUMS=1`,
 [`tools/wad_sums.py`](../tools/wad_sums.py)); id's three recorded games go the same way at every step. The start takes 1.1 s instead of 0.3, a level about as

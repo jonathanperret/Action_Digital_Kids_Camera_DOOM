@@ -108,9 +108,12 @@ typedef struct objpal_spare_s
 //this is ordinary memory anyway.
 static_assert(sizeof(vram1_spare_t) <= VRAM_PAGE_SPARE_SIZE, "vram1_spare overflows the gap after page 1");
 #endif
+/* Changed for the JT5295 port: the picture is larger than the GBA's, and these are plain memory here. */
+#ifdef GBA
 static_assert(sizeof(objpal_spare_t) <= OBJPAL_SPARE_SIZE, "objpal_spare overflows the OBJ palette");
 static_assert(sizeof(vram_tail_t) == VRAM_TAIL_SIZE, "vram_tail must exactly fill the page 2 gap and OBJ VRAM");
 static_assert(sizeof(oam_spare_t) <= OAM_SPARE_SIZE, "oam_spare overflows OAM");
+#endif
 
 static_assert(sizeof(distscale) / sizeof(distscale[0]) >= SCREENWIDTH, "distscale must cover every column");
 static_assert(sizeof(xtoviewangle) / sizeof(xtoviewangle[0]) >= SCREENWIDTH + 1, "xtoviewangle must cover every column edge");

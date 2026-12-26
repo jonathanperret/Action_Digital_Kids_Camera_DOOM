@@ -47,6 +47,7 @@
 #ifndef __TABLES__
 #define __TABLES__
 
+#include "doomdef.h"
 #include "m_fixed.h"
 
 #define FINEANGLES              8192
@@ -86,17 +87,16 @@ extern const angle_t tantoangle[2049];
 
 extern const int viewangletox[4096];
 
-//Copied to VRAM at startup (vram_spare.h).
-extern const angle_t xtoviewangle[121];
+/* tools/view_tables.py makes these four for the size of the view. */
+extern const angle_t xtoviewangle[SCREENWIDTH+1];
 
-//One entry per view row.
-extern const fixed_t yslope[128];
+extern const fixed_t yslope[SCREENHEIGHT-32];
 
-extern const fixed_t distscale[120];
+extern const fixed_t distscale[SCREENWIDTH];
 
 //Colormap numbers for Doom's diminishing light, by light level
 //and wall/sprite scale or flat distance (see tables.c).
-extern const unsigned char scalelight[16][160];
+extern const unsigned char scalelight[16][192];
 extern const unsigned char zlight[16][128];
 
 //ceil(2^32 / n), for exact small divides (R_DivSmall).

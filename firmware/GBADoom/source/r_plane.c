@@ -52,7 +52,7 @@
 #include "r_plane.h"
 #include "global_data.h"
 
-const fixed_t iprojection = 1092; //( (1 << FRACUNIT) / (SCREENWIDTH / 2))
+const fixed_t iprojection = FRACUNIT / (SCREENWIDTH / 2);
 
 //
 // R_InitPlanes

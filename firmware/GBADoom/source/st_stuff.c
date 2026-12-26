@@ -422,8 +422,7 @@ static void ST_loadGraphics()
     // Load the numbers, tall and short
     for (i=0;i<10;i++)
     {
-        //lsnprintf(namebuf, sizeof(namebuf), "STTNUM%d", i);
-        lsnprintf(namebuf, sizeof(namebuf), "STGANUM%d", i); //Special GBA Doom II Red Numbers ~Kippykip
+        lsnprintf(namebuf, sizeof(namebuf), "STTNUM%d", i);
         _g->tallnum[i] = (const patch_t *) W_CacheLumpName(namebuf);
 
         lsnprintf(namebuf, sizeof(namebuf), "STYSNUM%d", i);

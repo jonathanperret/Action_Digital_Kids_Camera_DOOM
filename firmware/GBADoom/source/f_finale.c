@@ -518,7 +518,7 @@ static void F_CastPrint (const char* text) // CPhipps - static, const char*
     }
 
     // draw it
-    cx = 120-width/2;
+    cx = 160-width/2;
     ch = text;
     while (ch)
     {
@@ -534,7 +534,7 @@ static void F_CastPrint (const char* text) // CPhipps - static, const char*
 
         w = _g->hu_font[c]->width;
         // CPhipps - patch drawing updated
-        V_DrawPatchNoScale(cx, 144, _g->hu_font[c]);
+        V_DrawPatchNoScale(cx, 180, _g->hu_font[c]);
         cx+=w;
     }
 }
@@ -567,10 +567,6 @@ void F_CastDrawer (void)
 
 //
 // F_BunnyScroll
-//
-// BUNNYPIC is PFUB2 then PFUB1 (see doom_iwad.h). Vanilla draws PFUB2 at
-// -scrolled, so the screen shows the strip from scrolled on.
-//
 static void F_BunnyScroll (void)
 {
     char        name[10];
@@ -583,7 +579,8 @@ static void F_BunnyScroll (void)
         else if (scrolled > 320)
             scrolled = 320;
 
-        V_DrawRawStrip(W_CacheLumpName("BUNNYPIC"), BUNNYPIC_WIDTH, (scrolled * RAWPAGE_WIDTH) / 320);
+        V_DrawNamePatch(-scrolled, 0, 0, "PFUB2");
+        V_DrawNamePatch(320 - scrolled, 0, 0, "PFUB1");
     }
 
     if (_g->finalecount < 1130)

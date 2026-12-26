@@ -28,8 +28,9 @@ MAPS = [f'E1M{i}' for i in range(1, 10)]
 ALL = (1 << len(MAPS)) - 1
 MAP_LUMPS = {'THINGS', 'LINEDEFS', 'SIDEDEFS', 'VERTEXES', 'SEGS', 'SSECTORS', 'NODES', 'SECTORS', 'REJECT', 'BLOCKMAP'}
 SECTOR = 512
-# The engine never asks for these: the attract demos (it shows the title instead), help and credit pages, DOS leftovers, gamma levels above the second.
-NEVER = {'HELP1', 'CREDIT', 'DEMO1', 'DEMO2', 'DEMO3', 'ENDOOM', 'DMXGUS', 'PLAYPAL2', 'PLAYPAL3', 'PLAYPAL4', 'PLAYPAL5'}
+# The engine never asks for these: the attract demos (it shows the title instead), help and credit pages, DOS leftovers, gamma levels above the second,
+# GBADoom's own numbers for a status bar of 240 dots.
+NEVER = {'HELP1', 'CREDIT', 'DEMO1', 'DEMO2', 'DEMO3', 'ENDOOM', 'DMXGUS', 'PLAYPAL2', 'PLAYPAL3', 'PLAYPAL4', 'PLAYPAL5'} | {f'STGANUM{i}' for i in range(10)}
 MUSIC_ALWAYS = {'D_INTER', 'D_INTROA'}
 EPISODE_END = {'D_VICTOR', 'HELP2', 'FLOOR4_8'}       # after E1M8 (f_finale.c)
 

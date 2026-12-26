@@ -64,15 +64,15 @@ void V_DrawBackground(const char* flatname)
 
     for(unsigned int y = 0; y < SCREENHEIGHT; y++)
     {
-        for(unsigned int x = 0; x < 240; x+=64)
+        for(unsigned int x = 0; x < SCREENWIDTH*2; x+=64)
         {
             unsigned short* d = &dest[ ScreenYToOffset(y) + (x >> 1)];
             const byte* s = &src[((y&63) * 64) + (x&63)];
 
             unsigned int len = 64;
 
-            if( (240-x) < 64)
-                len = 240-x;
+            if( (SCREENWIDTH*2-x) < 64)
+                len = SCREENWIDTH*2-x;
 
             BlockCopy(d, s, len);
         }
@@ -81,91 +81,40 @@ void V_DrawBackground(const char* flatname)
 
 
 
-/*
- * This function draws at GBA resoulution (ie. not pixel doubled)
- * so the st bar and menus don't look like garbage.
- */
-
+/* Changed for the JT5295 port: a dot of the patch is a dot of the picture. What falls outside of the picture is left out. */
 void V_DrawPatch(int x, int y, int scrn, const patch_t* patch)
 {
     y -= patch->topoffset;
     x -= patch->leftoffset;
 
-    int   col = 0;
+    byte* topleft = (byte*)_g->screens[scrn].data;
 
-    const int   DX  = (240<<FRACBITS) / 320;
-    const int   DXI = (320<<FRACBITS) / 240;
-    const int   DY  = ((SCREENHEIGHT<<FRACBITS)+(FRACUNIT-1)) / 200;
-    const int   DYI = (200<<FRACBITS) / SCREENHEIGHT;
+    const int first = x < 0 ? -x : 0;
+    const int last = x + patch->width > SCREENWIDTH * 2 ? SCREENWIDTH * 2 - x : patch->width;
 
-    byte* byte_topleft = (byte*)_g->screens[scrn].data;
-    const int byte_pitch = (SCREENPITCH * 2);
-
-    const int left = ( x * DX ) >> FRACBITS;
-    const int right =  ((x + patch->width) *  DX) >> FRACBITS;
-    const int bottom = ((y + patch->height) * DY) >> FRACBITS;
-
-    for (int dc_x=left; dc_x<right; dc_x++, col+=DXI)
+    for (int col = first; col < last; col++)
     {
-        int colindex = (col>>FRACBITS);
-
-        if(dc_x < 0)
-            continue;
-
-        const column_t* column = (const column_t *)((const byte*)patch + patch->columnofs[colindex]);
-
-        if (dc_x >= 240)
-            break;
+        const column_t* column = (const column_t *)((const byte*)patch + patch->columnofs[col]);
 
         // step through the posts in a column
         while (column->topdelta != 0xff)
         {
             const byte* source = (const byte*)column + 3;
-            const int topdelta = column->topdelta;
+            int top = y + column->topdelta;
+            int bottom = top + column->length;
 
-            int dc_yl = (((y + topdelta) * DY) >> FRACBITS);
-            int dc_yh = (((y + topdelta + column->length) * DY) >> FRACBITS);
-
-            if ((dc_yl >= SCREENHEIGHT) || (dc_yl > bottom))
-                break;
-
-            int count = (dc_yh - dc_yl);
-
-            byte* dest = byte_topleft + (dc_yl*byte_pitch) + dc_x;
-
-            const fixed_t fracstep = DYI;
-            fixed_t frac = 0;
-
-            // Inner loop that does the actual texture mapping,
-            //  e.g. a DDA-lile scaling.
-            // This is as fast as it gets.
-            while (count--)
+            if (top < 0)
             {
-                unsigned short color = source[frac >> FRACBITS];
-
-                //The GBA must write in 16bits.
-                if((unsigned int)dest & 1)
-                {
-                    //Odd addreses, we combine existing pixel with new one.
-                    unsigned short* dest16 = (unsigned short*)(dest - 1);
-
-
-                    unsigned short old = *dest16;
-
-                    *dest16 = (old & 0xff) | (color << 8);
-                }
-                else
-                {
-                    unsigned short* dest16 = (unsigned short*)dest;
-
-                    unsigned short old = *dest16;
-
-                    *dest16 = ((color & 0xff) | (old & 0xff00));
-                }
-
-                dest += byte_pitch;
-                frac += fracstep;
+                source -= top;
+                top = 0;
             }
+            if (bottom > SCREENHEIGHT)
+                bottom = SCREENHEIGHT;
+
+            byte* dest = topleft + top * (SCREENPITCH * 2) + x + col;
+
+            for (; top < bottom; top++, dest += SCREENPITCH * 2)
+                *dest = *source++;
 
             column = (const column_t *)((const byte *)column + column->length + 4 );
         }
@@ -184,47 +133,10 @@ void V_DrawNumPatch(int x, int y, int scrn, int lump)
     V_DrawPatch(x, y, scrn, W_CacheLumpNum(lump));
 }
 
-//
-// V_DrawRawStrip
-//
-// One DMA per row: a whole screen in one would hold off the VBlank
-// interrupt that restarts the sound DMA for longer than mix_out's padding.
-//
-void V_DrawRawStrip(const byte* pic, int width, int x)
-{
-    unsigned short* dest = _g->screens[0].data;
-    const byte* src = pic + x;
-
-    for(int y = 0; y < RAWPAGE_HEIGHT; y++, src += width, dest += SCREENPITCH)
-    {
-        if(!(x & 1))
-        {
-            BlockCopy16(dest, src, RAWPAGE_WIDTH);
-        }
-        else
-        {
-            //The screen takes 16 bit writes and the row starts mid halfword,
-            //so put each pair of pixels together from the halfwords either side.
-            const unsigned short* s = (const unsigned short*)(src - 1);
-            unsigned int prev = *s++;
-
-            for(int i = 0; i < RAWPAGE_WIDTH / 2; i++)
-            {
-                const unsigned int next = *s++;
-
-                dest[i] = (prev >> 8) | (next << 8);
-                prev = next;
-            }
-        }
-    }
-}
-
+/* Changed for the JT5295 port: full-screen pictures are Doom's own patches of 320 x 200 (tools/pack_upstream.py), not GbaWadUtil's 240 x 160. */
 void V_DrawRawPage(int lump)
 {
-    if(W_LumpLength(lump) != RAWPAGE_WIDTH * RAWPAGE_HEIGHT)
-        I_Error("V_DrawRawPage: %.8s is not a GbaWadUtil page", W_GetNameForNum(lump));
-
-    V_DrawRawStrip(W_CacheLumpNum(lump), RAWPAGE_WIDTH, 0);
+    V_DrawNumPatch(0, 0, 0, lump);
 }
 
 //
@@ -269,16 +181,9 @@ void V_FillRect(int x, int y, int width, int height, byte colour)
     }
 }
 
-// Write one byte of a VRAM halfword (VRAM can't take byte writes).
-// volatile, so GCC can't narrow the halfword store to strb.
 static inline void V_PlotPixel(byte* p, unsigned int color)
 {
-    volatile unsigned short* d = (volatile unsigned short*)((uintptr_t)p & ~1);
-
-    if ((uintptr_t)p & 1)
-        *d = (*d & 0x00ff) | (color << 8);
-    else
-        *d = (*d & 0xff00) | color;
+    *p = color;     /* Changed for the JT5295 port: its memory takes single bytes. */
 }
 
 //

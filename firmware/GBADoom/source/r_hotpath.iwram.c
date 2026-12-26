@@ -237,13 +237,13 @@ static const fixed_t pspritescale = FRACUNIT*SCREENWIDTH/320;
 static const fixed_t pspriteiscale = FRACUNIT*320/SCREENWIDTH;
 
 static const fixed_t pspriteyscale = (SCREENHEIGHT << FRACBITS) / 200;
-static const fixed_t pspriteyiscale = ((UINT_MAX) / ((SCREENHEIGHT << FRACBITS) / 200));
+static const fixed_t pspriteyiscale = FRACUNIT*200/SCREENHEIGHT;
 
 
 static const angle_t clipangle = 537395200; //xtoviewangle[0];
 
 static const int skytexturemid = 100*FRACUNIT;
-static const fixed_t skyiscale = (FRACUNIT*200)/((SCREENHEIGHT-ST_HEIGHT)+16);
+static const fixed_t skyiscale = FRACUNIT*200/SCREENHEIGHT;
 
 
 //********************************************
@@ -462,9 +462,9 @@ static CONSTFUNC R_BSP_OPT fixed_t R_PointToDist(fixed_t x, fixed_t y)
 //scalelight is indexed by scale >> LIGHTSCALESHIFT_GBA, and its
 //entries are worked out for this projectiony.
 #define LIGHTSCALESHIFT_GBA 10
-#define NUMLIGHTSCALE 160
+#define NUMLIGHTSCALE 192
 
-static_assert(PROJECTIONY_INT == 128, "scalelight in tables.c is built for projectiony 128");
+static_assert(PROJECTIONY_INT == 160, "scalelight in tables.c is built for projectiony 160");
 static_assert(sizeof(scalelight) == LIGHTLEVELS * NUMLIGHTSCALE, "scalelight size");
 static_assert(sizeof(zlight) == LIGHTLEVELS * MAXLIGHTZ, "zlight size");
 
@@ -558,45 +558,45 @@ static void __attribute__((flatten)) HOT_CODE R_DrawColumn (const draw_column_va
 
     while(l--)
     {
-        R_DrawColumnPixel(dest, source, colormap, frac >> COLBITS); dest+=SCREENWIDTH; frac+=fracstep;
-        R_DrawColumnPixel(dest, source, colormap, frac >> COLBITS); dest+=SCREENWIDTH; frac+=fracstep;
-        R_DrawColumnPixel(dest, source, colormap, frac >> COLBITS); dest+=SCREENWIDTH; frac+=fracstep;
-        R_DrawColumnPixel(dest, source, colormap, frac >> COLBITS); dest+=SCREENWIDTH; frac+=fracstep;
+        R_DrawColumnPixel(dest, source, colormap, frac >> COLBITS); dest+=SCREENPITCH; frac+=fracstep;
+        R_DrawColumnPixel(dest, source, colormap, frac >> COLBITS); dest+=SCREENPITCH; frac+=fracstep;
+        R_DrawColumnPixel(dest, source, colormap, frac >> COLBITS); dest+=SCREENPITCH; frac+=fracstep;
+        R_DrawColumnPixel(dest, source, colormap, frac >> COLBITS); dest+=SCREENPITCH; frac+=fracstep;
 
-        R_DrawColumnPixel(dest, source, colormap, frac >> COLBITS); dest+=SCREENWIDTH; frac+=fracstep;
-        R_DrawColumnPixel(dest, source, colormap, frac >> COLBITS); dest+=SCREENWIDTH; frac+=fracstep;
-        R_DrawColumnPixel(dest, source, colormap, frac >> COLBITS); dest+=SCREENWIDTH; frac+=fracstep;
-        R_DrawColumnPixel(dest, source, colormap, frac >> COLBITS); dest+=SCREENWIDTH; frac+=fracstep;
+        R_DrawColumnPixel(dest, source, colormap, frac >> COLBITS); dest+=SCREENPITCH; frac+=fracstep;
+        R_DrawColumnPixel(dest, source, colormap, frac >> COLBITS); dest+=SCREENPITCH; frac+=fracstep;
+        R_DrawColumnPixel(dest, source, colormap, frac >> COLBITS); dest+=SCREENPITCH; frac+=fracstep;
+        R_DrawColumnPixel(dest, source, colormap, frac >> COLBITS); dest+=SCREENPITCH; frac+=fracstep;
 
-        R_DrawColumnPixel(dest, source, colormap, frac >> COLBITS); dest+=SCREENWIDTH; frac+=fracstep;
-        R_DrawColumnPixel(dest, source, colormap, frac >> COLBITS); dest+=SCREENWIDTH; frac+=fracstep;
-        R_DrawColumnPixel(dest, source, colormap, frac >> COLBITS); dest+=SCREENWIDTH; frac+=fracstep;
-        R_DrawColumnPixel(dest, source, colormap, frac >> COLBITS); dest+=SCREENWIDTH; frac+=fracstep;
+        R_DrawColumnPixel(dest, source, colormap, frac >> COLBITS); dest+=SCREENPITCH; frac+=fracstep;
+        R_DrawColumnPixel(dest, source, colormap, frac >> COLBITS); dest+=SCREENPITCH; frac+=fracstep;
+        R_DrawColumnPixel(dest, source, colormap, frac >> COLBITS); dest+=SCREENPITCH; frac+=fracstep;
+        R_DrawColumnPixel(dest, source, colormap, frac >> COLBITS); dest+=SCREENPITCH; frac+=fracstep;
 
-        R_DrawColumnPixel(dest, source, colormap, frac >> COLBITS); dest+=SCREENWIDTH; frac+=fracstep;
-        R_DrawColumnPixel(dest, source, colormap, frac >> COLBITS); dest+=SCREENWIDTH; frac+=fracstep;
-        R_DrawColumnPixel(dest, source, colormap, frac >> COLBITS); dest+=SCREENWIDTH; frac+=fracstep;
-        R_DrawColumnPixel(dest, source, colormap, frac >> COLBITS); dest+=SCREENWIDTH; frac+=fracstep;
+        R_DrawColumnPixel(dest, source, colormap, frac >> COLBITS); dest+=SCREENPITCH; frac+=fracstep;
+        R_DrawColumnPixel(dest, source, colormap, frac >> COLBITS); dest+=SCREENPITCH; frac+=fracstep;
+        R_DrawColumnPixel(dest, source, colormap, frac >> COLBITS); dest+=SCREENPITCH; frac+=fracstep;
+        R_DrawColumnPixel(dest, source, colormap, frac >> COLBITS); dest+=SCREENPITCH; frac+=fracstep;
     }
 
     unsigned int r = (count & 15);
 
     switch(r)
     {
-        case 15:    R_DrawColumnPixel(dest, source, colormap, frac >> COLBITS); dest+=SCREENWIDTH; frac+=fracstep; [[fallthrough]];
-        case 14:    R_DrawColumnPixel(dest, source, colormap, frac >> COLBITS); dest+=SCREENWIDTH; frac+=fracstep; [[fallthrough]];
-        case 13:    R_DrawColumnPixel(dest, source, colormap, frac >> COLBITS); dest+=SCREENWIDTH; frac+=fracstep; [[fallthrough]];
-        case 12:    R_DrawColumnPixel(dest, source, colormap, frac >> COLBITS); dest+=SCREENWIDTH; frac+=fracstep; [[fallthrough]];
-        case 11:    R_DrawColumnPixel(dest, source, colormap, frac >> COLBITS); dest+=SCREENWIDTH; frac+=fracstep; [[fallthrough]];
-        case 10:    R_DrawColumnPixel(dest, source, colormap, frac >> COLBITS); dest+=SCREENWIDTH; frac+=fracstep; [[fallthrough]];
-        case 9:     R_DrawColumnPixel(dest, source, colormap, frac >> COLBITS); dest+=SCREENWIDTH; frac+=fracstep; [[fallthrough]];
-        case 8:     R_DrawColumnPixel(dest, source, colormap, frac >> COLBITS); dest+=SCREENWIDTH; frac+=fracstep; [[fallthrough]];
-        case 7:     R_DrawColumnPixel(dest, source, colormap, frac >> COLBITS); dest+=SCREENWIDTH; frac+=fracstep; [[fallthrough]];
-        case 6:     R_DrawColumnPixel(dest, source, colormap, frac >> COLBITS); dest+=SCREENWIDTH; frac+=fracstep; [[fallthrough]];
-        case 5:     R_DrawColumnPixel(dest, source, colormap, frac >> COLBITS); dest+=SCREENWIDTH; frac+=fracstep; [[fallthrough]];
-        case 4:     R_DrawColumnPixel(dest, source, colormap, frac >> COLBITS); dest+=SCREENWIDTH; frac+=fracstep; [[fallthrough]];
-        case 3:     R_DrawColumnPixel(dest, source, colormap, frac >> COLBITS); dest+=SCREENWIDTH; frac+=fracstep; [[fallthrough]];
-        case 2:     R_DrawColumnPixel(dest, source, colormap, frac >> COLBITS); dest+=SCREENWIDTH; frac+=fracstep; [[fallthrough]];
+        case 15:    R_DrawColumnPixel(dest, source, colormap, frac >> COLBITS); dest+=SCREENPITCH; frac+=fracstep; [[fallthrough]];
+        case 14:    R_DrawColumnPixel(dest, source, colormap, frac >> COLBITS); dest+=SCREENPITCH; frac+=fracstep; [[fallthrough]];
+        case 13:    R_DrawColumnPixel(dest, source, colormap, frac >> COLBITS); dest+=SCREENPITCH; frac+=fracstep; [[fallthrough]];
+        case 12:    R_DrawColumnPixel(dest, source, colormap, frac >> COLBITS); dest+=SCREENPITCH; frac+=fracstep; [[fallthrough]];
+        case 11:    R_DrawColumnPixel(dest, source, colormap, frac >> COLBITS); dest+=SCREENPITCH; frac+=fracstep; [[fallthrough]];
+        case 10:    R_DrawColumnPixel(dest, source, colormap, frac >> COLBITS); dest+=SCREENPITCH; frac+=fracstep; [[fallthrough]];
+        case 9:     R_DrawColumnPixel(dest, source, colormap, frac >> COLBITS); dest+=SCREENPITCH; frac+=fracstep; [[fallthrough]];
+        case 8:     R_DrawColumnPixel(dest, source, colormap, frac >> COLBITS); dest+=SCREENPITCH; frac+=fracstep; [[fallthrough]];
+        case 7:     R_DrawColumnPixel(dest, source, colormap, frac >> COLBITS); dest+=SCREENPITCH; frac+=fracstep; [[fallthrough]];
+        case 6:     R_DrawColumnPixel(dest, source, colormap, frac >> COLBITS); dest+=SCREENPITCH; frac+=fracstep; [[fallthrough]];
+        case 5:     R_DrawColumnPixel(dest, source, colormap, frac >> COLBITS); dest+=SCREENPITCH; frac+=fracstep; [[fallthrough]];
+        case 4:     R_DrawColumnPixel(dest, source, colormap, frac >> COLBITS); dest+=SCREENPITCH; frac+=fracstep; [[fallthrough]];
+        case 3:     R_DrawColumnPixel(dest, source, colormap, frac >> COLBITS); dest+=SCREENPITCH; frac+=fracstep; [[fallthrough]];
+        case 2:     R_DrawColumnPixel(dest, source, colormap, frac >> COLBITS); dest+=SCREENPITCH; frac+=fracstep; [[fallthrough]];
         case 1:     R_DrawColumnPixel(dest, source, colormap, frac >> COLBITS);
     }
 }
@@ -642,17 +642,17 @@ static void R_DrawColumnHiRes(const draw_column_vars_t *dcvars)
 
         *dest = ((old & mask) | (color << shift));
 
-        dest+=SCREENWIDTH;
+        dest+=SCREENPITCH;
         frac+=fracstep;
 
     } while(--count);
 
 }
 
-#define FUZZOFF (SCREENWIDTH)
+#define FUZZOFF (SCREENPITCH)
 #define FUZZTABLE 64
 
-static const signed char fuzzoffset[FUZZTABLE] =
+static const short fuzzoffset[FUZZTABLE] =
 {
     FUZZOFF,-FUZZOFF,FUZZOFF,-FUZZOFF,FUZZOFF,FUZZOFF,-FUZZOFF,
     FUZZOFF,FUZZOFF,-FUZZOFF,FUZZOFF,FUZZOFF,FUZZOFF,-FUZZOFF,
@@ -701,7 +701,7 @@ static void R_DrawFuzzColumn (const draw_column_vars_t *dcvars)
     do
     {
         R_DrawColumnPixel(dest, (const byte*)(&dest[fuzzoffset[fuzzpos]]), colormap, 0);
-        dest += SCREENWIDTH;
+        dest += SCREENPITCH;
         fuzzpos++;
 
         fuzzpos &= (FUZZTABLE-1);
@@ -1848,7 +1848,7 @@ static void R_ProjectSprite (mobj_t* thing, int lightlevel)
     vis->mobjflags = thing->flags;
     // proff 11/06/98: Changed for high-res
     vis->scale = FixedDiv(projectiony, tz);
-    vis->iscale = tz >> 7;
+    vis->iscale = tz / (projectiony >> FRACBITS);
     vis->patch = patch;
     vis->gx = fx;
     vis->gy = fy;
@@ -3143,53 +3143,6 @@ void R_RenderPlayerView (player_t* player)
     R_DrawPlanes ();
 
     R_DrawMasked ();
-}
-
-void V_DrawPatchNoScale(int x, int y, const patch_t* patch)
-{
-    y -= patch->topoffset;
-    x -= patch->leftoffset;
-
-    byte* desttop = (byte*)_g->screens[0].data;
-    desttop += (ScreenYToOffset(y) << 1) + x;
-
-    unsigned int width = patch->width;
-
-    for (unsigned int col = 0; col < width; col++, desttop++)
-    {
-        const column_t* column = (const column_t*)((const byte*)patch + patch->columnofs[col]);
-
-        unsigned int odd_addr = (size_t)desttop & 1;
-
-        byte* desttop_even = (byte*)((size_t)desttop & ~1);
-
-        // step through the posts in a column
-        while (column->topdelta != 0xff)
-        {
-            const byte* source = (const byte*)column + 3;
-            byte* dest = desttop_even + (ScreenYToOffset(column->topdelta) << 1);
-
-            unsigned int count = column->length;
-
-            while (count--)
-            {
-                unsigned int color = *source++;
-                volatile unsigned short* dest16 = (volatile unsigned short*)dest;
-
-                unsigned int old = *dest16;
-
-                //The GBA must write in 16bits.
-                if(odd_addr)
-                    *dest16 = (old & 0xff) | (color << 8);
-                else
-                    *dest16 = ((color & 0xff) | (old & 0xff00));
-
-                dest += 240;
-            }
-
-            column = (const column_t*)((const byte*)column + column->length + 4);
-        }
-    }
 }
 
 //

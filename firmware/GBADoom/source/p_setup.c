@@ -349,9 +349,11 @@ void P_SetupLevel(int episode, int map)
         S_Stop();
         if (map != loaded_map) S_StopMusic();
         plat_sound_stop();
-    P_FreeLevelData();
+        P_FreeLevelData();
         plat_load_map(map);
         loaded_map = map;
+        lsnprintf(lumpname, sizeof(lumpname), "E%dM%d", episode, map);
+        R_LoadMapColumns(lumpname);
     }
 
     S_Start();

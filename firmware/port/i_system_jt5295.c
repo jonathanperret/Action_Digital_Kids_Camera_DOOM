@@ -4,13 +4,9 @@
  * GBADoom keeps everything hardware dependent behind the *_e32 functions declared in i_system_e32.h. They are
  * implemented here, on top of platform.h.
  *
- * Frame format: the engine renders 8-bit palette indices into an array of unsigned short, two identical indices per
- * word, so the 120-word-wide buffer is a 240x160 image. The display is fed NV21 planes (luma + interleaved V,U at half
- * resolution) which suits this engine well: pixels come in identical pairs, so one palette lookup gives the chroma
- * of a whole 2-pixel group and one halfword store writes two luma bytes.
- *
- * The panel is 320x240 landscape. The 120 distinct columns are scaled to 320 pixels (8 out per 3 in) and the 160 rows to 216 (27 per 20),
- * centred with black bars above and below.
+ * Frame format: the engine draws palette numbers in an array of unsigned short, two dots side by side in each, the left one in the low byte. The 3D view
+ * writes the same number twice; the menus, the messages and the status bar, a dot at a time. That is Doom's own 320 x 200, and each dot of it is one of the
+ * screen, 320 x 240: 20 black rows above and below.
  */
 #include <stdint.h>
 #include <string.h>
@@ -29,19 +25,16 @@
 #include "plat_input.h"
 #include "plat_video.h"
 
-#define SRC_WORDS   120u                       /* SCREENWIDTH: words per source row */
-
 /* ------------------------------------------------------------------ framebuffer handed to the engine */
 
-#define FB_SHORTS (SRC_WORDS * BOARD_DOOM_HEIGHT)
-static unsigned short framebuffer[FB_SHORTS] DOOM_BUFFER;
+static unsigned short framebuffer[SCREENPITCH * SCREENHEIGHT] DOOM_BUFFER __attribute__((aligned(16)));
 
 /* Front and back buffer are the same memory (as in the reference port): the screen melt then looks scruffy, nothing else. */
 unsigned short *I_GetBackBuffer(void)  { return framebuffer; }
 unsigned short *I_GetFrontBuffer(void) { return framebuffer; }
 
-int  I_GetVideoWidth_e32(void)  { return (int)SRC_WORDS; }
-int  I_GetVideoHeight_e32(void) { return (int)BOARD_DOOM_HEIGHT; }
+int  I_GetVideoWidth_e32(void)  { return SCREENWIDTH; }
+int  I_GetVideoHeight_e32(void) { return SCREENHEIGHT; }
 
 void I_InitScreen_e32(void)       { }
 void I_CreateBackBuffer_e32(void) { }
@@ -81,46 +74,38 @@ void I_SetPallete_e32(const unsigned short *pallete)
 static uint32_t stat_frames, stat_t0, stat_tics;
 #endif
 
-/* 240 source columns -> 320 output columns: column x shows source column floor(x * 3 / 4), so every 3 words (two columns each, a b | c d | e f) become the 8
- * columns a a b c | d d e f. Output row y shows source row floor(y * 20 / 27).
- * The picture is colour numbers in the panel's order: column x is line 319 - x, from the top down. Number 255 in every fourth row would start a run of
- * equal pixels (platform.h): `last` stands for it there.
- * Most of the time goes to the cache (8 KB, 2 ways, lines of 16 bytes), so whole lines are written, and the 160 source rows stay in it from a word to the next.
- * 27 words of output, 108 rows, come from 80 source rows: `from` has where each row's is, in bytes. */
+/* The picture turned into the panel's order: column x is line 319 - x, from the top down.
+ * Number 255 in every fourth row would start a run of equal pixels (platform.h): `last` stands for it there.
+ * Most of the time goes to the cache (8 KB, 2 ways, lines of 16 bytes), so the picture is taken by whole columns, four at a time: its 200 rows stay in the
+ * cache (SCREENPITCH, doomdef.h) for the 16 columns that a cache line has. */
 static void __attribute__((noinline, optimize("O2"))) convert_view(const uint16_t *src, uint8_t *to)
 {
-    enum { LINE = BOARD_VIEW_HEIGHT / 4 };      /* words */
-    _Static_assert(BOARD_DOOM_HEIGHT == 160 && BOARD_VIEW_HEIGHT == 216, "the steps below");
-    static uint16_t from[27 * 4];
-    if (!from[27 * 4 - 1])
-        for (unsigned r = 0; r < 27 * 4; r++) from[r] = (uint16_t)(r * 20 / 27 * SRC_WORDS * sizeof *src);
+    enum { LINE = BOARD_VIEW_HEIGHT / 4, PITCH = SCREENPITCH / 2 };      /* words */
+    _Static_assert(BOARD_VIEW_HEIGHT == SCREENHEIGHT && BOARD_LCD_WIDTH == SCREENWIDTH * 2 && SCREENHEIGHT % 4 == 0 && SCREENPITCH % 2 == 0, "one to one");
     const uint32_t mark = 0xff000000u, low = 0x00ff00ffu, instead = (uint32_t)last << 24;
-    uint32_t *line = (uint32_t *)to + (BOARD_LCD_WIDTH - 1) * LINE;     /* of the word's first column */
-    for (unsigned w = 0, which = 0; w < SRC_WORDS; w++) {
-        /* its left pixel goes to l0 and l1, the right one to r0 and r1: three lines, or two for every third word */
-        uint32_t *l0 = line, *l1 = which == 0 ? line - LINE : line;
-        uint32_t *r0 = which == 0 ? line - 2 * LINE : line - LINE, *r1 = which == 1 ? line - 2 * LINE : r0;
-        line -= which == 2 ? 2 * LINE : 3 * LINE;
-        which = which == 2 ? 0 : which + 1;
-        const byte *s = (const byte *)(src + w);
-#define ROW(n) (*(const uint16_t *)(const void *)(s + f[n]))
-        for (unsigned half = 0; half < 2; half++) {
-            const uint16_t *f = from;
-            for (unsigned r = 0; r < 27; r++, f += 4) {
-                const uint32_t ac = ROW(0) | (uint32_t)ROW(2) << 16, bd = ROW(1) | (uint32_t)ROW(3) << 16;
-                uint32_t left = (ac & low) | (bd & low) << 8, right = (ac >> 8 & low) | (bd & ~low);
-                if (__builtin_expect((left | right) >= mark, 0)) {      /* one of them may be */
-                    if (left >= mark) left = (left & ~mark) | instead;
-                    if (right >= mark) right = (right & ~mark) | instead;
-                }
-                *l0++ = left;
-                *l1++ = left;
-                *r0++ = right;
-                *r1++ = right;
+    const uint32_t *from = (const uint32_t *)(const void *)src;
+    uint32_t *line = (uint32_t *)(void *)to + (BOARD_LCD_WIDTH - 4) * LINE;     /* of the fourth column */
+    for (unsigned x = 0; x < BOARD_LCD_WIDTH; x += 4, from++, line -= 4 * LINE) {
+        const uint32_t *s = from;
+        uint32_t *l = line;
+        for (unsigned y = 0; y < SCREENHEIGHT; y += 4, s += 4 * PITCH, l++) {
+            const uint32_t a = s[0], b = s[PITCH], c = s[2 * PITCH], d = s[3 * PITCH];
+            /* columns 0 and 2, then 1 and 3, of the upper two rows and of the lower two */
+            const uint32_t ab02 = (a & low) | (b & low) << 8, ab13 = (a >> 8 & low) | (b & ~low);
+            const uint32_t cd02 = (c & low) | (d & low) << 8, cd13 = (c >> 8 & low) | (d & ~low);
+            uint32_t c0 = (ab02 & 0xffffu) | cd02 << 16, c2 = ab02 >> 16 | (cd02 & 0xffff0000u);
+            uint32_t c1 = (ab13 & 0xffffu) | cd13 << 16, c3 = ab13 >> 16 | (cd13 & 0xffff0000u);
+            if (__builtin_expect((c0 | c1 | c2 | c3) >= mark, 0)) {      /* one of them may be */
+                if (c0 >= mark) c0 = (c0 & ~mark) | instead;
+                if (c1 >= mark) c1 = (c1 & ~mark) | instead;
+                if (c2 >= mark) c2 = (c2 & ~mark) | instead;
+                if (c3 >= mark) c3 = (c3 & ~mark) | instead;
             }
-            s += 80 * SRC_WORDS * sizeof *src;
+            l[0] = c3;
+            l[LINE] = c2;
+            l[2 * LINE] = c1;
+            l[3 * LINE] = c0;
         }
-#undef ROW
     }
 }
 

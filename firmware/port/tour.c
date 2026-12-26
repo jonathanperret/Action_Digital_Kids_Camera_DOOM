@@ -34,7 +34,7 @@ uint16_t tour_keys(void)
         if (t > 1500u && !leaving) {
             leaving = 1;
             if (!strcmp(_g->savegamestrings[0], "EMPTY")) G_DeferedInitNew(sk_hard, 1, 1);
-            else { G_LoadGame(0, false); _g->gameaction = ga_nothing; }
+            else { G_LoadGame(0); _g->gameaction = ga_nothing; }
         }
         return 0;
     case GS_LEVEL: {

@@ -11,6 +11,7 @@
 #   THUMBNAIL=/path/to/a.png  the picture the camera's launcher shows, 96 x 72
 #   TOUR=8        for tests: the game plays itself, 8 seconds in each map (port/tour.c)
 #   BENCH=1       for tests: times the drawing of some views of E1M1 (port/bench.c)
+#   ROW=336       bytes from a row of the engine's picture to the next, 320 of them shown (GBADoom/include/doomdef.h, SCREENPITCH)
 
 ROOT    := $(abspath ..)
 VPC     ?= $(abspath $(ROOT)/../vision-print-cam)
@@ -25,6 +26,7 @@ GBA     := GBADoom
 DOOM_STATS ?= 1
 TOUR    ?= 0
 BENCH   ?= 0
+ROW     ?= 336
 
 PLATFORM := $(VPC)/rust-sdk/doom-platform
 LIBRARY  := $(VPC)/rust-sdk/target/or1k-appotech-none/debug/libplatform.a
@@ -46,7 +48,7 @@ MUSIC_WAD := ../wad/shareware/doom1.wad
 CFLAGS := $(EXTRA_CFLAGS) -g -O2 -std=gnu23 -mappotech -fno-delayed-branch -fno-pic -ffunction-sections -fdata-sections -fno-common -Wall -Wextra \
     -I$(GBA)/include -I$(PORT) -I$(BUILD)/music -Iboards/vision-211646 -I$(PLATFORM) \
     -Wno-switch-outside-range -Wno-unused -Wno-sign-compare -Wno-incompatible-pointer-types -Wno-implicit-fallthrough \
-    -Wno-missing-field-initializers -Wno-old-style-declaration -Wno-enum-conversion -Wno-uninitialized -Wno-maybe-uninitialized -Wno-switch -Wno-unused-parameter -Wno-array-bounds -Wno-stringop-overflow -DDOOM_STATS=$(DOOM_STATS) -DDOOM_TOUR=$(TOUR) -DDOOM_BENCH=$(BENCH) $(if $(BENCH_SPOTS),"-DBENCH_SPOTS=$(BENCH_SPOTS)")
+    -Wno-missing-field-initializers -Wno-old-style-declaration -Wno-enum-conversion -Wno-uninitialized -Wno-maybe-uninitialized -Wno-switch -Wno-unused-parameter -Wno-array-bounds -Wno-stringop-overflow -DDOOM_STATS=$(DOOM_STATS) -DDOOM_TOUR=$(TOUR) -DDOOM_BENCH=$(BENCH) $(if $(BENCH_SPOTS),"-DBENCH_SPOTS=$(BENCH_SPOTS)") '-DSCREENPITCH=($(ROW)/2)'
 
 .PHONY: all clean FORCE
 all: $(BUILD)/doom.elf
