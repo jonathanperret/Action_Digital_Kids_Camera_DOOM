@@ -47,10 +47,7 @@ void plat_load_saves(void);
 void plat_sram_read(void *to, unsigned size, unsigned offset);
 void plat_sram_write(const void *from, unsigned size, unsigned offset);
 
-/* The recorded game (demo.c): NULL if there is none. */
-void plat_load_demo(void);
-const unsigned char *plat_demo(int *size);
-void plat_demo_trace(void);
-void plat_demo_end(void);
+/* For tests (bench.c). */
+void plat_bench(void);
 
 #endif

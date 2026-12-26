@@ -41,12 +41,6 @@
 
 #ifndef __BYTEBOOL__
 #define __BYTEBOOL__
-/* Fixed to use builtin bool type with C++. */
-#ifdef __cplusplus
-typedef bool boolean;
-#else
-typedef enum {false, true} boolean;
-#endif
 typedef unsigned char byte;
 #endif
 
@@ -63,11 +57,11 @@ typedef unsigned char byte;
  * Proff - I fixed it */
 
 #ifdef __WINS__
-	#define int_64_t  __int64
-	#define uint_64_t unsigned __int64
+    #define int_64_t  __int64
+    #define uint_64_t unsigned __int64
 #else
-	#define int_64_t  long long
-	#define uint_64_t unsigned long long
+    #define int_64_t  long long
+    #define uint_64_t unsigned long long
 #endif
 
 //typedef _int64 int_64_t;

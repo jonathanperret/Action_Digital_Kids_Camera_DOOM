@@ -39,26 +39,19 @@
 #include <fcntl.h>
 
 #include "doomdef.h"
-#include "doomstat.h"
 #include "dstrings.h"
 #include "d_main.h"
 #include "v_video.h"
 #include "w_wad.h"
-#include "r_main.h"
 #include "hu_stuff.h"
 #include "g_game.h"
 #include "s_sound.h"
 #include "sounds.h"
 #include "m_menu.h"
-#include "m_misc.h"
 #include "lprintf.h"
-#include "am_map.h"
-#include "i_main.h"
-#include "i_system.h"
-#include "i_video.h"
-#include "i_sound.h"
 
 #include "global_data.h"
+#include "doom_iwad.h"
 
 static void (*messageRoutine)(int response);
 
@@ -115,7 +108,7 @@ void M_DrawThermo(int x,int y,int thermWidth,int thermDot);
 void M_WriteText(int x, int y, const char *string);
 int  M_StringWidth(const char *string);
 int  M_StringHeight(const char *string);
-void M_StartMessage(const char *string,void *routine,boolean input);
+void M_StartMessage(const char *string,void *routine,bool input);
 void M_ClearMenus (void);
 
 // phares 3/30/98
@@ -140,11 +133,11 @@ void M_Setup(int choice);
 
 enum
 {
-  newgame = 0,
-  loadgame,
-  savegame,
-  options,
-  main_end
+    newgame = 0,
+    loadgame,
+    savegame,
+    options,
+    main_end
 };
 
 //
@@ -157,19 +150,19 @@ enum
 
 static const menuitem_t MainMenu[]=
 {
-  {1,"M_NGAME", M_NewGame},
-  {1,"M_OPTION",M_Options},
-  {1,"M_LOADG", M_LoadGame},
-  {1,"M_SAVEG", M_SaveGame},
+    {1,"M_NGAME", M_NewGame},
+    {1,"M_OPTION",M_Options},
+    {1,"M_LOADG", M_LoadGame},
+    {1,"M_SAVEG", M_SaveGame},
 };
 
 static const menu_t MainDef =
 {
-  main_end,       // number of menu items
-  MainMenu,       // table that defines menu items
-  M_DrawMainMenu, // drawing routine
-  97,64,          // initial cursor position
-  NULL,0,
+    main_end,       // number of menu items
+    MainMenu,       // table that defines menu items
+    M_DrawMainMenu, // drawing routine
+    97,64,          // initial cursor position
+    NULL,0,
 };
 
 //
@@ -178,8 +171,8 @@ static const menu_t MainDef =
 
 void M_DrawMainMenu(void)
 {
-  // CPhipps - patch drawing updated
-  V_DrawNamePatch(94, 2, 0, "M_DOOM", CR_DEFAULT, VPT_STRETCH);
+    // CPhipps - patch drawing updated
+    V_DrawNamePatch(94, 2, 0, "M_DOOM");
 }
 
 /////////////////////////////
@@ -195,11 +188,11 @@ void M_DrawMainMenu(void)
 
 enum
 {
-  ep1,
-  ep2,
-  ep3,
-  ep4,
-  ep_end
+    ep1,
+    ep2,
+    ep3,
+    ep4,
+    ep_end
 };
 
 
@@ -207,69 +200,69 @@ enum
 
 static const menuitem_t EpisodeMenu3[]=
 {
-  {1,"M_EPI1", M_Episode},
-  {1,"M_EPI2", M_Episode},
-  {1,"M_EPI3", M_Episode}
+    {1,"M_EPI1", M_Episode},
+    {1,"M_EPI2", M_Episode},
+    {1,"M_EPI3", M_Episode}
 };
 
 static const menu_t EpiDef3 =
 {
-  ep_end-1,        // # of menu items
-  EpisodeMenu3,   // menuitem_t ->
-  M_DrawEpisode, // drawing routine ->
-  48,63,         // x,y
-  &MainDef,0,
+    ep_end-1,        // # of menu items
+    EpisodeMenu3,   // menuitem_t ->
+    M_DrawEpisode, // drawing routine ->
+    48,63,         // x,y
+    &MainDef,0,
 };
 
 // The definitions of the Episodes menu
 
 static const menuitem_t EpisodeMenu[]=
 {
-  {1,"M_EPI1", M_Episode},
-  {1,"M_EPI2", M_Episode},
-  {1,"M_EPI3", M_Episode},
-  {1,"M_EPI4", M_Episode}
+    {1,"M_EPI1", M_Episode},
+    {1,"M_EPI2", M_Episode},
+    {1,"M_EPI3", M_Episode},
+    {1,"M_EPI4", M_Episode}
 };
 
 static const menu_t EpiDef =
 {
-  ep_end,        // # of menu items
-  EpisodeMenu,   // menuitem_t ->
-  M_DrawEpisode, // drawing routine ->
-  48,63,         // x,y
-  &MainDef,0,
+    ep_end,        // # of menu items
+    EpisodeMenu,   // menuitem_t ->
+    M_DrawEpisode, // drawing routine ->
+    48,63,         // x,y
+    &MainDef,0,
 };
 
 // numerical values for the New Game menu items
 
 enum
 {
-  killthings,
-  toorough,
-  hurtme,
-  violence,
-  nightmare,
-  newg_end
+    killthings,
+    toorough,
+    hurtme,
+    violence,
+    nightmare,
+    newg_end
 };
 
 // The definitions of the New Game menu
 
 static const menuitem_t NewGameMenu[]=
 {
-  {1,"M_JKILL", M_ChooseSkill},
-  {1,"M_ROUGH", M_ChooseSkill},
-  {1,"M_HURT",  M_ChooseSkill},
-  {1,"M_ULTRA", M_ChooseSkill},
-  {1,"M_NMARE", M_ChooseSkill}
+    {1,"M_JKILL", M_ChooseSkill},
+    {1,"M_ROUGH", M_ChooseSkill},
+    {1,"M_HURT",  M_ChooseSkill},
+    {1,"M_ULTRA", M_ChooseSkill},
+    {1,"M_NMARE", M_ChooseSkill}
 };
 
 static const menu_t NewDef =
 {
-  newg_end,       // # of menu items
-  NewGameMenu,    // menuitem_t ->
-  M_DrawNewGame,  // drawing routine ->
-  48,63,          // x,y
-  &MainDef,0,
+    newg_end,       // # of menu items
+    NewGameMenu,    // menuitem_t ->
+    M_DrawNewGame,  // drawing routine ->
+    48,63,          // x,y
+    &MainDef,0,
 };
 
 //
@@ -278,30 +271,29 @@ static const menu_t NewDef =
 
 void M_DrawEpisode(void)
 {
-  // CPhipps - patch drawing updated
-  V_DrawNamePatch(54, 38, 0, "M_EPISOD", CR_DEFAULT, VPT_STRETCH);
+    // CPhipps - patch drawing updated
+    V_DrawNamePatch(54, 38, 0, "M_EPISOD");
 }
 
 void M_Episode(int choice)
 {
-  if ( (_g->gamemode == shareware) && choice)
-  {
-    M_StartMessage(SWSTRING,NULL,false); // Ty 03/27/98 - externalized
-    _g->itemOn = 0;
-    return;
-  }
-
-  // Yet another hack...
-  if ( (_g->gamemode == registered) && (choice > 2))
+    if ( (_g->gamemode == shareware) && choice)
     {
-    lprintf( LO_WARN,
-     "M_Episode: 4th episode requires UltimateDOOM\n");
-    choice = 0;
+        M_StartMessage(SWSTRING,NULL,false); // Ty 03/27/98 - externalized
+        _g->itemOn = 0;
+        return;
     }
 
-  _g->epi = choice;
-  M_SetupNextMenu(&NewDef);
-  _g->itemOn = 2; //Set hurt me plenty as default difficulty
+    // Yet another hack...
+    if ( (_g->gamemode == registered) && (choice > 2))
+    {
+        lprintf("M_Episode: 4th episode requires UltimateDOOM\n");
+        choice = 0;
+    }
+
+    _g->epi = choice;
+    M_SetupNextMenu(&NewDef);
+    _g->itemOn = 2; //Set hurt me plenty as default difficulty
 }
 
 //
@@ -310,18 +302,19 @@ void M_Episode(int choice)
 
 void M_DrawNewGame(void)
 {
-  // CPhipps - patch drawing updated
-  V_DrawNamePatch(96, 14, 0, "M_NEWG", CR_DEFAULT, VPT_STRETCH);
-  V_DrawNamePatch(54, 38, 0, "M_SKILL",CR_DEFAULT, VPT_STRETCH);
+    // CPhipps - patch drawing updated
+    V_DrawNamePatch(96, 14, 0, "M_NEWG");
+    V_DrawNamePatch(54, 38, 0, "M_SKILL");
 }
 
-void M_NewGame(int choice)
+void M_NewGame(int)
 {
     if ( _g->gamemode == commercial )
     {
-		M_SetupNextMenu(&NewDef);
-		_g->itemOn = 2; //Set hurt me plenty as default difficulty
-	}else if( (_g->gamemode == shareware) || (_g->gamemode == registered) )
+        M_SetupNextMenu(&NewDef);
+        _g->itemOn = 2; //Set hurt me plenty as default difficulty
+    }
+    else if( (_g->gamemode == shareware) || (_g->gamemode == registered) )
         M_SetupNextMenu(&EpiDef3);
     else
         M_SetupNextMenu(&EpiDef);
@@ -333,7 +326,7 @@ static void M_VerifyNightmare(int ch)
     if (ch != key_enter)
         return;
 
-    G_DeferedInitNew(nightmare,_g->epi+1,1);
+    G_DeferedInitNew(sk_nightmare,_g->epi+1,1);
 }
 
 void M_ChooseSkill(int choice)
@@ -341,13 +334,13 @@ void M_ChooseSkill(int choice)
     if (choice == nightmare)
     {   // Ty 03/27/98 - externalized
         M_StartMessage(NIGHTMARE,M_VerifyNightmare,true);
-		_g->itemOn = 0;
+        _g->itemOn = 0;
     }
     else
     {
         G_DeferedInitNew(choice,_g->epi+1,1);
-		M_ClearMenus ();
-    }    
+        M_ClearMenus ();
+    }
 }
 
 /////////////////////////////
@@ -386,11 +379,11 @@ static const menuitem_t LoadMenue[]=
 
 static const menu_t LoadDef =
 {
-  load_end,
-  LoadMenue,
-  M_DrawLoad,
-  64,34, //jff 3/15/98 move menu up
-  &MainDef,2,
+    load_end,
+    LoadMenue,
+    M_DrawLoad,
+    64,34, //jff 3/15/98 move menu up
+    &MainDef,2,
 };
 
 #define LOADGRAPHIC_Y 8
@@ -405,7 +398,7 @@ void M_DrawLoad(void)
 
     //jff 3/15/98 use symbolic load position
     // CPhipps - patch drawing updated
-    V_DrawNamePatch(72 ,LOADGRAPHIC_Y, 0, "M_LOADG", CR_DEFAULT, VPT_STRETCH);
+    V_DrawNamePatch(72 ,LOADGRAPHIC_Y, 0, "M_LOADG");
 
     for (i = 0 ; i < load_end ; i++)
     {
@@ -443,25 +436,25 @@ void M_DrawSaveLoadBorder(int x,int y)
 
 void M_LoadSelect(int choice)
 {
-  // CPhipps - Modified so savegame filename is worked out only internal
-  //  to g_game.c, this only passes the slot.
+    // CPhipps - Modified so savegame filename is worked out only internal
+    //  to g_game.c, this only passes the slot.
 
-  G_LoadGame(choice, false); // killough 3/16/98, 5/15/98: add slot, cmd
+    G_LoadGame(choice); // killough 3/16/98, 5/15/98: add slot, cmd
 
-  M_ClearMenus ();
+    M_ClearMenus ();
 }
 
 //
 // Selected from DOOM menu
 //
 
-void M_LoadGame (int choice)
+void M_LoadGame (int)
 {
-  /* killough 5/26/98: exclude during demo recordings
+    /* killough 5/26/98: exclude during demo recordings
    * cph - unless a new demo */
 
-  M_SetupNextMenu(&LoadDef);
-  M_ReadSaveStrings();
+    M_SetupNextMenu(&LoadDef);
+    M_ReadSaveStrings();
 }
 
 /////////////////////////////
@@ -471,25 +464,25 @@ void M_LoadGame (int choice)
 
 // The definitions of the Save Game screen
 
-const static menuitem_t SaveMenu[]=
+static const menuitem_t SaveMenu[]=
 {
-  {1,"", M_SaveSelect},
-  {1,"", M_SaveSelect},
-  {1,"", M_SaveSelect},
-  {1,"", M_SaveSelect},
-  {1,"", M_SaveSelect},
-  {1,"", M_SaveSelect},
-  {1,"", M_SaveSelect}, //jff 3/15/98 extend number of slots
-  {1,"", M_SaveSelect},
+    {1,"", M_SaveSelect},
+    {1,"", M_SaveSelect},
+    {1,"", M_SaveSelect},
+    {1,"", M_SaveSelect},
+    {1,"", M_SaveSelect},
+    {1,"", M_SaveSelect},
+    {1,"", M_SaveSelect}, //jff 3/15/98 extend number of slots
+    {1,"", M_SaveSelect},
 };
 
-const static menu_t SaveDef =
+static const menu_t SaveDef =
 {
-  load_end, // same number of slots as the Load Game screen
-  SaveMenu,
-  M_DrawSave,
-  80,34, //jff 3/15/98 move menu up
-  &MainDef,3,
+    load_end, // same number of slots as the Load Game screen
+    SaveMenu,
+    M_DrawSave,
+    80,34, //jff 3/15/98 move menu up
+    &MainDef,3,
 };
 
 //
@@ -510,7 +503,7 @@ void M_DrawSave(void)
 
     //jff 3/15/98 use symbolic load position
     // CPhipps - patch drawing updated
-    V_DrawNamePatch(72, LOADGRAPHIC_Y, 0, "M_SAVEG", CR_DEFAULT, VPT_STRETCH);
+    V_DrawNamePatch(72, LOADGRAPHIC_Y, 0, "M_SAVEG");
 
     for (i = 0 ; i < load_end ; i++)
     {
@@ -524,8 +517,8 @@ void M_DrawSave(void)
 //
 static void M_DoSave(int slot)
 {
-  G_SaveGame (slot,_g->savegamestrings[slot]);
-  M_ClearMenus ();
+    G_SaveGame (slot);
+    M_ClearMenus ();
 }
 
 //
@@ -541,20 +534,20 @@ void M_SaveSelect(int choice)
 //
 // Selected from DOOM menu
 //
-void M_SaveGame (int choice)
+void M_SaveGame (int)
 {
-  /* Changed for the JT5295 port: not during a demo, whose player is another one. */
-  if (!_g->usergame || _g->demoplayback)
+    // killough 10/6/98: allow savegames during single-player demo playback
+    if (!_g->usergame && (!_g->demoplayback))
     {
-    M_StartMessage(SAVEDEAD,NULL,false); // Ty 03/27/98 - externalized
-    return;
+        M_StartMessage(SAVEDEAD,NULL,false); // Ty 03/27/98 - externalized
+        return;
     }
 
-  if (_g->gamestate != GS_LEVEL)
-    return;
+    if (_g->gamestate != GS_LEVEL)
+        return;
 
-  M_SetupNextMenu(&SaveDef);
-  M_ReadSaveStrings();
+    M_SetupNextMenu(&SaveDef);
+    M_ReadSaveStrings();
 }
 
 /////////////////////////////
@@ -566,35 +559,35 @@ void M_SaveGame (int choice)
 
 enum
 {                                                   // phares 3/21/98
-  endgame,
-  messages,
-  alwaysrun,
-  detail,
-  gamma,
-  soundvol,
-  opt_end
+    endgame,
+    messages,
+    alwaysrun,
+    detail,
+    gamma,
+    soundvol,
+    opt_end
 };
 
 // The definitions of the Options menu
 
 static const menuitem_t OptionsMenu[]=
 {
-  // killough 4/6/98: move setup to be a sub-menu of OPTIONs
-  {1,"M_ENDGAM", M_EndGame},
-  {1,"M_MESSG",  M_ChangeMessages},
-  {1,"M_ARUN",   M_ChangeAlwaysRun},
-  {1,"M_DETAIL", M_ChangeDetail},
-  {2,"M_GAMMA",   M_ChangeGamma},
-  {1,"M_SVOL",   M_Sound}
+    // killough 4/6/98: move setup to be a sub-menu of OPTIONs
+    {1,"M_ENDGAM", M_EndGame},
+    {1,"M_MESSG",  M_ChangeMessages},
+    {1,"M_ARUN",   M_ChangeAlwaysRun},
+    {1,"M_DETAIL", M_ChangeDetail},
+    {2,"M_GAMMA",   M_ChangeGamma},
+    {1,"M_SVOL",   M_Sound}
 };
 
-const static menu_t OptionsDef =
+static const menu_t OptionsDef =
 {
-  opt_end,
-  OptionsMenu,
-  M_DrawOptions,
-  60,37,
-  &MainDef,1,
+    opt_end,
+    OptionsMenu,
+    M_DrawOptions,
+    60,37,
+    &MainDef,1,
 };
 
 //
@@ -606,25 +599,25 @@ static const char detailNames[2][9]  = {"M_GDLOW","M_GDHIGH"};
 
 void M_DrawOptions(void)
 {
-  // CPhipps - patch drawing updated
-  // proff/nicolas 09/20/98 -- changed for hi-res
-  V_DrawNamePatch(108, 15, 0, "M_OPTTTL", CR_DEFAULT, VPT_STRETCH);
+    // CPhipps - patch drawing updated
+    // proff/nicolas 09/20/98 -- changed for hi-res
+    V_DrawNamePatch(108, 15, 0, "M_OPTTTL");
 
-  V_DrawNamePatch(OptionsDef.x + 120, OptionsDef.y+LINEHEIGHT*messages, 0,
-      msgNames[_g->showMessages], CR_DEFAULT, VPT_STRETCH);
+    V_DrawNamePatch(OptionsDef.x + 120, OptionsDef.y+LINEHEIGHT*messages, 0,
+                    msgNames[_g->showMessages]);
 
-  V_DrawNamePatch(OptionsDef.x + 146, OptionsDef.y+LINEHEIGHT*alwaysrun, 0,
-      msgNames[_g->alwaysRun], CR_DEFAULT, VPT_STRETCH);
+    V_DrawNamePatch(OptionsDef.x + 146, OptionsDef.y+LINEHEIGHT*alwaysrun, 0,
+                    msgNames[_g->alwaysRun]);
 
-  V_DrawNamePatch(OptionsDef.x + 176, OptionsDef.y+LINEHEIGHT*detail, 0,
-      detailNames[_g->highDetail], CR_DEFAULT, VPT_STRETCH);
+    V_DrawNamePatch(OptionsDef.x + 176, OptionsDef.y+LINEHEIGHT*detail, 0,
+                    detailNames[_g->highDetail]);
 
-  M_DrawThermo(OptionsDef.x + 158, OptionsDef.y+LINEHEIGHT*gamma+2,6,_g->gamma);
+    M_DrawThermo(OptionsDef.x + 158, OptionsDef.y+LINEHEIGHT*gamma+2,GBAPAL_GAMMA_LEVELS,_g->gamma);
 }
 
-void M_Options(int choice)
+void M_Options(int)
 {
-  M_SetupNextMenu(&OptionsDef);
+    M_SetupNextMenu(&OptionsDef);
 }
 
 /////////////////////////////
@@ -637,30 +630,30 @@ void M_Options(int choice)
 
 enum
 {
-  sfx_vol,
-  sfx_empty1,
-  music_vol,
-  sfx_empty2,
-  sound_end
+    sfx_vol,
+    sfx_empty1,
+    music_vol,
+    sfx_empty2,
+    sound_end
 };
 
 // The definitions of the Sound Volume menu
 
 static const menuitem_t SoundMenu[]=
 {
-  {2,"M_SFXVOL",M_SfxVol},
-  {-1,"",0},
-  {2,"M_MUSVOL",M_MusicVol},
-  {-1,"",0}
+    {2,"M_SFXVOL",M_SfxVol},
+    {-1,"",0},
+    {2,"M_MUSVOL",M_MusicVol},
+    {-1,"",0}
 };
 
 static const menu_t SoundDef =
 {
-  sound_end,
-  SoundMenu,
-  M_DrawSound,
-  80,64,
-  &OptionsDef,4,
+    sound_end,
+    SoundMenu,
+    M_DrawSound,
+    80,64,
+    &OptionsDef,4,
 };
 
 //
@@ -669,55 +662,55 @@ static const menu_t SoundDef =
 
 void M_DrawSound(void)
 {
-  // CPhipps - patch drawing updated
-  V_DrawNamePatch(60, 38, 0, "M_SVOL", CR_DEFAULT, VPT_STRETCH);
+    // CPhipps - patch drawing updated
+    V_DrawNamePatch(60, 38, 0, "M_SVOL");
 
-  M_DrawThermo(SoundDef.x,SoundDef.y+LINEHEIGHT*(sfx_vol+1),16,_g->snd_SfxVolume);
+    M_DrawThermo(SoundDef.x,SoundDef.y+LINEHEIGHT*(sfx_vol+1),16,_g->snd_SfxVolume);
 
-  M_DrawThermo(SoundDef.x,SoundDef.y+LINEHEIGHT*(music_vol+1),16,_g->snd_MusicVolume);
+    M_DrawThermo(SoundDef.x,SoundDef.y+LINEHEIGHT*(music_vol+1),16,_g->snd_MusicVolume);
 }
 
-void M_Sound(int choice)
+void M_Sound(int)
 {
-  M_SetupNextMenu(&SoundDef);
+    M_SetupNextMenu(&SoundDef);
 }
 
 void M_SfxVol(int choice)
 {
-  switch(choice)
+    switch(choice)
     {
     case 0:
-      if (_g->snd_SfxVolume)
-        _g->snd_SfxVolume--;
-      break;
+        if (_g->snd_SfxVolume)
+            _g->snd_SfxVolume--;
+        break;
     case 1:
-      if (_g->snd_SfxVolume < 15)
-        _g->snd_SfxVolume++;
-      break;
+        if (_g->snd_SfxVolume < 15)
+            _g->snd_SfxVolume++;
+        break;
     }
 
-  G_SaveSettings();
+    G_SaveSettings();
 
-  S_SetSfxVolume(_g->snd_SfxVolume /* *8 */);
+    S_SetSfxVolume(_g->snd_SfxVolume /* *8 */);
 }
 
 void M_MusicVol(int choice)
 {
-  switch(choice)
+    switch(choice)
     {
     case 0:
-      if (_g->snd_MusicVolume)
-        _g->snd_MusicVolume--;
-      break;
+        if (_g->snd_MusicVolume)
+            _g->snd_MusicVolume--;
+        break;
     case 1:
-      if (_g->snd_MusicVolume < 15)
-        _g->snd_MusicVolume++;
-      break;
+        if (_g->snd_MusicVolume < 15)
+            _g->snd_MusicVolume++;
+        break;
     }
 
-  G_SaveSettings();
+    G_SaveSettings();
 
-  S_SetMusicVolume(_g->snd_MusicVolume /* *8 */);
+    S_SetMusicVolume(_g->snd_MusicVolume /* *8 */);
 }
 
 /////////////////////////////
@@ -727,20 +720,20 @@ void M_MusicVol(int choice)
 
 static void M_EndGameResponse(int ch)
 {
-  if (ch != key_enter)
-    return;
+    if (ch != key_enter)
+        return;
 
-  // killough 5/26/98: make endgame quit if recording or playing back demo
-  if (_g->singledemo)
-    G_CheckDemoStatus();
+    // killough 5/26/98: make endgame quit if recording or playing back demo
+    if (_g->singledemo)
+        G_CheckDemoStatus();
 
-  M_ClearMenus ();
-  D_StartTitle ();
+    M_ClearMenus ();
+    D_StartTitle ();
 }
 
-void M_EndGame(int choice)
+void M_EndGame(int)
 {
-  M_StartMessage(ENDGAME,M_EndGameResponse,true); // Ty 03/27/98 - externalized
+    M_StartMessage(ENDGAME,M_EndGameResponse,true); // Ty 03/27/98 - externalized
 }
 
 /////////////////////////////
@@ -748,66 +741,60 @@ void M_EndGame(int choice)
 //    Toggle messages on/off
 //
 
-void M_ChangeMessages(int choice)
+void M_ChangeMessages(int)
 {
-  // warning: unused parameter `int choice'
-  choice = 0;
-  _g->showMessages = 1 - _g->showMessages;
+    _g->showMessages = 1 - _g->showMessages;
 
-  if (!_g->showMessages)
-    _g->player.message = MSGOFF; // Ty 03/27/98 - externalized
-  else
-    _g->player.message = MSGON ; // Ty 03/27/98 - externalized
-
-  _g->message_dontfuckwithme = true;
-
-  G_SaveSettings();
-}
-
-
-void M_ChangeAlwaysRun(int choice)
-{
-    // warning: unused parameter `int choice'
-    choice = 0;
-    _g->alwaysRun = 1 - _g->alwaysRun;
-
-    if (!_g->alwaysRun)
-      _g->player.message = RUNOFF; // Ty 03/27/98 - externalized
+    if (!_g->showMessages)
+        _g->player.message = MSGOFF; // Ty 03/27/98 - externalized
     else
-      _g->player.message = RUNON ; // Ty 03/27/98 - externalized
+        _g->player.message = MSGON ; // Ty 03/27/98 - externalized
+
+    _g->message_dontfuckwithme = true;
 
     G_SaveSettings();
 }
 
-void M_ChangeDetail(int choice)
+
+void M_ChangeAlwaysRun(int)
 {
-    // warning: unused parameter `int choice'
-    choice = 0;
+    _g->alwaysRun = 1 - _g->alwaysRun;
+
+    if (!_g->alwaysRun)
+        _g->player.message = RUNOFF; // Ty 03/27/98 - externalized
+    else
+        _g->player.message = RUNON ; // Ty 03/27/98 - externalized
+
+    G_SaveSettings();
+}
+
+void M_ChangeDetail(int)
+{
     _g->highDetail = 1 - _g->highDetail;
 
     if (!_g->highDetail)
-      _g->player.message = LOWDETAIL; // Ty 03/27/98 - externalized
+        _g->player.message = LOWDETAIL; // Ty 03/27/98 - externalized
     else
-      _g->player.message = HIGHDETAIL ; // Ty 03/27/98 - externalized
+        _g->player.message = HIGHDETAIL ; // Ty 03/27/98 - externalized
 
     G_SaveSettings();
 }
 
 void M_ChangeGamma(int choice)
 {
-	switch(choice)
+    switch(choice)
     {
-		case 0:
-		  if (_g->gamma)
-			_g->gamma--;
-		  break;
-		case 1:
-		  if (_g->gamma < 5)
-			_g->gamma++;
-		  break;
+    case 0:
+        if (_g->gamma)
+            _g->gamma--;
+        break;
+    case 1:
+        if (_g->gamma < GBAPAL_GAMMA_LEVELS-1)
+            _g->gamma++;
+        break;
     }
-	V_SetPalLump(_g->gamma);
-	V_SetPalette(0);
+    V_SetPalLump(_g->gamma);
+    V_SetPalette(0);
 
     G_SaveSettings();
 }
@@ -851,7 +838,7 @@ static void M_InitDefaults(void)
 // action based on the state of the system.
 //
 
-boolean M_Responder (event_t* ev)
+bool M_Responder (event_t* ev)
 {
     int    ch;
 
@@ -983,23 +970,23 @@ boolean M_Responder (event_t* ev)
         return true;
     }
 
-	//Allow being able to go back in menus ~Kippykip
-	if (ch == key_fire)                           // phares 3/7/98
+    //Allow being able to go back in menus ~Kippykip
+    if (ch == key_fire)                           // phares 3/7/98
     {
-		//If the prevMenu == NULL (Such as main menu screen), then just get out of the menu altogether
-		if(_g->currentMenu->prevMenu == NULL)
-		{
-			M_ClearMenus();
-		}else //Otherwise, change to the parent menu and match the row used to get there.
-		{
-			short previtemOn = _g->currentMenu->previtemOn; //Temporarily store this so after menu change, we store the last row it was on.
-			M_SetupNextMenu(_g->currentMenu->prevMenu);					
-			_g->itemOn = previtemOn;
-		}
+        //If the prevMenu == NULL (Such as main menu screen), then just get out of the menu altogether
+        if(_g->currentMenu->prevMenu == NULL)
+        {
+            M_ClearMenus();
+        }else //Otherwise, change to the parent menu and match the row used to get there.
+        {
+            short previtemOn = _g->currentMenu->previtemOn; //Temporarily store this so after menu change, we store the last row it was on.
+            M_SetupNextMenu(_g->currentMenu->prevMenu);
+            _g->itemOn = previtemOn;
+        }
         S_StartSound(NULL,sfx_swtchx);
-        return true;		
+        return true;
     }
-	
+
     return false;
 }
 
@@ -1018,20 +1005,20 @@ boolean M_Responder (event_t* ev)
 
 void M_StartControlPanel (void)
 {
-  // intro might call this repeatedly
+    // intro might call this repeatedly
 
-  if (_g->menuactive)
-    return;
+    if (_g->menuactive)
+        return;
 
-  //jff 3/24/98 make default skill menu choice follow -skill or defaultskill
-  //from command line or config file
-  //
-  // killough 10/98:
-  // Fix to make "always floating" with menu selections, and to always follow
-  // defaultskill, instead of -skill.
+    //jff 3/24/98 make default skill menu choice follow -skill or defaultskill
+    //from command line or config file
+    //
+    // killough 10/98:
+    // Fix to make "always floating" with menu selections, and to always follow
+    // defaultskill, instead of -skill.
 
-  _g->menuactive = 1;
-  _g->currentMenu = &MainDef;         // JDC
+    _g->menuactive = 1;
+    _g->currentMenu = &MainDef;         // JDC
 }
 
 //
@@ -1083,16 +1070,14 @@ void M_Drawer (void)
             for (i=0;i<max;i++)
             {
                 if (_g->currentMenu->menuitems[i].name[0])
-                    V_DrawNamePatch(x,y,0,_g->currentMenu->menuitems[i].name,
-                                    CR_DEFAULT, VPT_STRETCH);
+                    V_DrawNamePatch(x,y,0,_g->currentMenu->menuitems[i].name);
                 y += LINEHEIGHT;
             }
 
             // DRAW SKULL
 
             // CPhipps - patch drawing updated
-            V_DrawNamePatch(x + SKULLXOFF, _g->currentMenu->y - 5 + _g->itemOn*LINEHEIGHT,0,
-                            skullName[_g->whichSkull], CR_DEFAULT, VPT_STRETCH);
+            V_DrawNamePatch(x + SKULLXOFF, _g->currentMenu->y - 5 + _g->itemOn*LINEHEIGHT,0,skullName[_g->whichSkull]);
         }
 }
 
@@ -1103,8 +1088,8 @@ void M_Drawer (void)
 
 void M_ClearMenus (void)
 {
-  _g->menuactive = 0;
-  _g->itemOn = 0;
+    _g->menuactive = 0;
+    _g->itemOn = 0;
 }
 
 //
@@ -1112,8 +1097,8 @@ void M_ClearMenus (void)
 //
 void M_SetupNextMenu(const menu_t *menudef)
 {
-  _g->currentMenu = menudef;
-  _g->itemOn = 0;
+    _g->currentMenu = menudef;
+    _g->itemOn = 0;
 }
 
 /////////////////////////////
@@ -1122,10 +1107,10 @@ void M_SetupNextMenu(const menu_t *menudef)
 //
 void M_Ticker (void)
 {
-  if (--_g->skullAnimCounter <= 0)
+    if (--_g->skullAnimCounter <= 0)
     {
-      _g->whichSkull ^= 1;
-      _g->skullAnimCounter = 8;
+        _g->whichSkull ^= 1;
+        _g->skullAnimCounter = 8;
     }
 }
 
@@ -1134,15 +1119,15 @@ void M_Ticker (void)
 // Message Routines
 //
 
-void M_StartMessage (const char* string,void* routine,boolean input)
+void M_StartMessage (const char* string,void* routine,bool input)
 {
-  _g->messageLastMenuActive = _g->menuactive;
-  _g->messageToPrint = 1;
-  _g->messageString = string;
-  messageRoutine = routine;
-  _g->messageNeedsInput = input;
-  _g->menuactive = true;
-  return;
+    _g->messageLastMenuActive = _g->menuactive;
+    _g->messageToPrint = 1;
+    _g->messageString = string;
+    messageRoutine = routine;
+    _g->messageNeedsInput = input;
+    _g->menuactive = true;
+    return;
 }
 
 
@@ -1177,19 +1162,19 @@ void M_DrawThermo(int x,int y,int thermWidth,int thermDot )
 
     int thermm_lump = W_GetNumForName("M_THERMM");
 
-    V_DrawNamePatch(xx, y, 0, "M_THERML", CR_DEFAULT, VPT_STRETCH);
+    V_DrawNamePatch(xx, y, 0, "M_THERML");
 
     xx += 8;
     for (i=0;i<thermWidth;i++)
     {
-        V_DrawNumPatch(xx, y, 0, thermm_lump, CR_DEFAULT, VPT_STRETCH);
+        V_DrawNumPatch(xx, y, 0, thermm_lump);
         xx += horizScaler;
     }
 
     xx += (8 - horizScaler);  /* make the right end look even */
 
-    V_DrawNamePatch(xx, y, 0, "M_THERMR", CR_DEFAULT, VPT_STRETCH);
-    V_DrawNamePatch((x+8)+thermDot*horizScaler,y,0,"M_THERMO",CR_DEFAULT,VPT_STRETCH);
+    V_DrawNamePatch(xx, y, 0, "M_THERMR");
+    V_DrawNamePatch((x+8)+thermDot*horizScaler,y,0,"M_THERMO");
 }
 
 /////////////////////////////
@@ -1203,11 +1188,11 @@ void M_DrawThermo(int x,int y,int thermWidth,int thermDot )
 
 int M_StringWidth(const char* string)
 {
-  int i, c, w = 0;
-  for (i = 0;(size_t)i < strlen(string);i++)
-    w += (c = toupper(string[i]) - HU_FONTSTART) < 0 || c >= HU_FONTSIZE ?
-      4 : _g->hu_font[c]->width;
-  return w;
+    int i, c, w = 0;
+    for (i = 0;(size_t)i < strlen(string);i++)
+        w += (c = toupper(string[i]) - HU_FONTSTART) < 0 || c >= HU_FONTSIZE ?
+                    4 : _g->hu_font[c]->width;
+    return w;
 }
 
 //
@@ -1216,11 +1201,11 @@ int M_StringWidth(const char* string)
 
 int M_StringHeight(const char* string)
 {
-  int i, h, height = h = _g->hu_font[0]->height;
-  for (i = 0;string[i];i++)            // killough 1/31/98
-    if (string[i] == '\n')
-      h += height;
-  return h;
+    int i, h, height = h = _g->hu_font[0]->height;
+    for (i = 0;string[i];i++)            // killough 1/31/98
+        if (string[i] == '\n')
+            h += height;
+    return h;
 }
 
 //
@@ -1271,16 +1256,16 @@ void M_WriteText (int x,int y,const char* string)
 //
 void M_Init(void)
 {
-  M_InitDefaults();                // killough 11/98
-  _g->currentMenu = &MainDef;
-  _g->menuactive = 0;
-  _g->whichSkull = 0;
-  _g->skullAnimCounter = 10;
-  _g->messageToPrint = 0;
-  _g->messageString = NULL;
-  _g->messageLastMenuActive = _g->menuactive;
+    M_InitDefaults();                // killough 11/98
+    _g->currentMenu = &MainDef;
+    _g->menuactive = 0;
+    _g->whichSkull = 0;
+    _g->skullAnimCounter = 10;
+    _g->messageToPrint = 0;
+    _g->messageString = NULL;
+    _g->messageLastMenuActive = _g->menuactive;
 
-  G_UpdateSaveGameStrings();
+    G_UpdateSaveGameStrings();
 }
 
 //

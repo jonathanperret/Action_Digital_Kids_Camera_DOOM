@@ -35,19 +35,16 @@
 
 //This is to keep the codesize under control.
 //This whole file needs to fit within IWRAM.
-#pragma GCC optimize ("Os")
-
+//Levels are set in code_opt.h.
+#include "code_opt.h"
+ARM_CODE_DEFAULT
 
 #ifdef HAVE_CONFIG_H
-#include "config.h"
+    #include "config.h"
 #endif
 
-#ifndef GBA
-    #include <time.h>
-#endif
+#include <stddef.h>
 
-#include "doomstat.h"
-#include "d_net.h"
 #include "w_wad.h"
 #include "r_main.h"
 #include "r_things.h"
@@ -58,92 +55,56 @@
 #include "v_video.h"
 #include "lprintf.h"
 #include "st_stuff.h"
-#include "i_main.h"
 #include "i_system.h"
-#include "g_game.h"
 #include "m_random.h"
 
 #include "global_data.h"
 
 #include "gba_functions.h"
 
+#include "vram_spare.h"
+
 
 //#define static
 
-//*****************************************
-//These are unused regions of VRAM.
-//We can store things in here to free space
-//in IWRAM.
-//*****************************************
-
+//Tables in spare VRAM/OAM: layout in vram_spare.h.
 #ifndef GBA
-static byte vram1_spare[2560];
-static byte vram2_spare[2560];
-static byte vram3_spare[1024];
-#else
-    #define vram1_spare ((byte*)0x6000000+0x9600)
-    #define vram2_spare ((byte*)0x600A000+0x9600)
-    #define vram3_spare ((byte*)0x7000000)
+vram1_spare_t vram1_spare_storage;
+vram_tail_t vram_tail_storage;
+oam_spare_t oam_spare_storage;
+objpal_spare_t objpal_spare_storage;
 #endif
 
-//Stuff alloc'd in OAM memory.
+static_assert(sizeof(yslope) / sizeof(yslope[0]) >= SCREENHEIGHT - ST_SCALED_HEIGHT, "yslope must cover every view row");
 
-//512 bytes.
-static unsigned int* columnCacheEntries = (unsigned int*)&vram3_spare[0];
-
-//240 bytes.
-short* floorclip = (short*)&vram3_spare[512];
-
-//240 bytes.
-short* ceilingclip = (short*)&vram3_spare[512+240];
-
-//992 bytes used. 32 byes left.
-
-
-
-//Stuff alloc'd in VRAM1 memory.
-
-//580 bytes
-const fixed_t* yslope_vram = (const fixed_t*)&vram1_spare[0];
-
-//480 bytes
-const fixed_t* distscale_vram = (const fixed_t*)&vram1_spare[580];
-
-//484 bytes.
-const angle_t* xtoviewangle_vram = (const angle_t*)&vram1_spare[580+480];
-
-//240 Bytes.
-short* wipe_y_lookup = (short*)&vram1_spare[580+480+484];
-
-//384 Bytes
-vissprite_t** vissprite_ptrs = (vissprite_t**)&vram1_spare[580+480+484+240];
-
-//2168 bytes used. 392 bytes left.
-
-
-//Stuff alloc'd in VRAM2 memory.
-
-//240 bytes
-short* screenheightarray = (short*)&vram2_spare[0];
-
-//240 bytes
-short* negonearray = (short*)&vram2_spare[240];
-
-
-#define yslope yslope_vram
-#define distscale distscale_vram
-#define xtoviewangle xtoviewangle_vram
+//Read the VRAM copies of these tables, not the ROM ones.
+#define yslope (vram1_spare->yslope)
+#define distscale (vram1_spare->distscale)
+#define xtoviewangle (vram1_spare->xtoviewangle)
 
 //*****************************************
-//Column cache stuff.
-//GBA has 16kb of Video Memory for columns
+//Flat cache stuff.
+//The flats are cached in the last 8kb of
+//OBJ VRAM (vram_tail->flatCache), as VRAM
+//is faster than ROM. 4 flat slots measured
+//no faster than 2.
 //*****************************************
 
-#ifndef GBA
-static byte columnCache[128*128];
-#else
-    #define columnCache ((byte*)0x6014000)
-#endif
+//Lump held in each flat cache slot.
+static int flatCacheLump[FLAT_CACHE_SLOTS] = {-1, -1};
+
+//Screen area (in pixel pairs) drawn with each flat this frame.
+//Used to pick which flats to cache for the next frame.
+#define MAX_FLAT_STATS 16
+
+typedef struct flat_stat_t
+{
+    int lump;
+    unsigned int area;
+} flat_stat_t;
+
+static flat_stat_t flatStats[MAX_FLAT_STATS];
+static unsigned int numFlatStats;
 
 
 
@@ -164,7 +125,7 @@ static byte spanstart[MAX_SCREENHEIGHT];                // killough 2/8/98
 
 
 static const seg_t     *curline;
-static side_t    *sidedef;
+static const side_t *sidedef;
 static const line_t    *linedef;
 static sector_t  *frontsector;
 static sector_t  *backsector;
@@ -187,10 +148,10 @@ static int      worldbottom;
 static int didsolidcol; /* True if at least one column was marked solid */
 
 // True if any of the segs textures might be visible.
-static boolean  segtextured;
-static boolean  markfloor;      // False if the back side is the same plane.
-static boolean  markceiling;
-static boolean  maskedtexture;
+static bool  segtextured;
+static bool  markfloor;      // False if the back side is the same plane.
+static bool  markceiling;
+static bool  maskedtexture;
 static int      toptexture;
 static int      bottomtexture;
 static int      midtexture;
@@ -199,7 +160,6 @@ static fixed_t  rw_midtexturemid;
 static fixed_t  rw_toptexturemid;
 static fixed_t  rw_bottomtexturemid;
 
-const lighttable_t *fullcolormap;
 const lighttable_t *colormaps;
 
 const lighttable_t* fixedcolormap;
@@ -224,6 +184,9 @@ fixed_t   *textureheight; //needed for texture pegging (and TFE fix - killough)
 short       *flattranslation;             // for global animation
 short       *texturetranslation;
 
+const byte* texcolpool;
+const texrun_t* texcolruns;
+
 fixed_t basexscale, baseyscale;
 
 fixed_t  viewcos, viewsin;
@@ -242,14 +205,14 @@ static fixed_t  pixlowstep;
 static int      worldhigh;
 static int      worldlow;
 
-static lighttable_t current_colormap[256];
-static const lighttable_t* current_colormap_ptr;
-
 static fixed_t planeheight;
+
+//zlight row for the flat being drawn, NULL for a fixed colormap.
+static const byte* planezlight;
 
 size_t num_vissprite;
 
-boolean highDetail = false;
+bool highDetail = false;
 
 
 
@@ -264,7 +227,11 @@ static const int centeryfrac = ((SCREENHEIGHT-ST_SCALED_HEIGHT)/2) << FRACBITS;
 
 const fixed_t projection = (SCREENWIDTH/2) << FRACBITS;
 
-static const fixed_t projectiony = ((SCREENHEIGHT * (SCREENWIDTH/2) * 320) / 200) / SCREENWIDTH * FRACUNIT;
+//Vertical projection, in whole units (Doom's is 160, centerx at 320 wide).
+//Wall and sprite (vis->scale) scales use it.
+#define PROJECTIONY_INT (((SCREENHEIGHT * (SCREENWIDTH/2) * 320) / 200) / SCREENWIDTH)
+
+static const fixed_t projectiony = PROJECTIONY_INT * FRACUNIT;
 
 static const fixed_t pspritescale = FRACUNIT*SCREENWIDTH/320;
 static const fixed_t pspriteiscale = FRACUNIT*320/SCREENWIDTH;
@@ -308,18 +275,80 @@ inline fixed_t CONSTFUNC FixedMul(fixed_t a, fixed_t b)
 }
 #endif
 
+//BSP traversal and wall setup are WARM_CODE (code_opt.h). Functions that
+//call each other must share a level, or GCC won't inline them.
+#define R_BSP_OPT WARM_CODE
+
+//This is a hack. I want FixedMul inlined only in this file. Sorry, not sorry.
+
+static inline __attribute__((always_inline)) fixed_t FixedMulInline(fixed_t a, fixed_t b)
+{
+    return (fixed_t)fixed_mul_hw((int32_t)a, (int32_t)b); /* Changed for the JT5295 port, as above. */
+}
+
+#define FixedMul FixedMulInline
+
+//Same hack for FixedReciprocal. GCC won't inline the m_fixed.h version
+//into functions with a different optimize attribute.
+static inline __attribute__((always_inline)) fixed_t FixedReciprocalInline(const fixed_t v)
+{
+    unsigned int val = v < 0 ? -v : v;
+
+    const unsigned int shift = ReciprocalShift(val);
+
+    /* Changed for the JT5295 port: a division, where there was a table of 1 MB. The same numbers as the table's, all of them compared: 2^32 / v to the
+     * nearest, and at most 2^31 - 1. */
+    const unsigned int v2 = val >> shift;
+    unsigned int whole = v2 < 3u ? 0x7fffffffu : 0xffffffffu / v2;
+
+    if (v2 >= 3u && 2u * (0u - whole * v2) >= v2)
+        whole++;
+
+    const fixed_t result = v2 ? (fixed_t)(whole >> shift) : 0;
+
+    return v < 0 ? -result : result;
+}
+
+
+//Inline copy of R_SetDefaultDrawColumnVars (r_draw.c, in ROM).
+static inline __attribute__((always_inline)) void R_SetDefaultDrawColumnVarsInline(draw_column_vars_t *dcvars)
+{
+    dcvars->x = dcvars->yl = dcvars->yh = 0;
+    dcvars->iscale = dcvars->texturemid = 0;
+    dcvars->source = NULL;
+    dcvars->colormap = colormaps;
+}
+
+#define R_SetDefaultDrawColumnVars R_SetDefaultDrawColumnVarsInline
+
+static inline __attribute__((always_inline)) int min(int x, int y)
+{
+    return x < y ? x : y;
+}
+
+static inline __attribute__((always_inline)) int max(int x, int y)
+{
+    return x > y ? x : y;
+}
+
+static inline __attribute__((always_inline)) int clamp(int lo, int v, int hi)
+{
+    return min(max(v, lo), hi);
+}
+
 // killough 5/3/98: reformatted
 
-/* Changed for the JT5295 port: an exact division, as in Doom. This one went through a table of reciprocals, and was off by a little:
- * the angles of the monsters' shots come from here, so no demo could stay in step. The hardware divides in about 16 cycles. */
-static CONSTFUNC int SlopeDiv(unsigned num, unsigned den)
+//FixedApproxDiv with the reciprocal inlined (it's a call otherwise).
+static inline __attribute__((always_inline)) fixed_t FixedApproxDivInline(const fixed_t a, const fixed_t b)
 {
-    if (den < 512)
-        return SLOPERANGE;
+    return FixedMul(a, FixedReciprocalInline(b));
+}
 
-    const unsigned int ans = (num << 3) / (den >> 8);
+static CONSTFUNC R_BSP_OPT int SlopeDiv(unsigned num, unsigned den)
+{
+    const unsigned int ans = FixedApproxDivInline(num << 3, den >> 8) >> FRACBITS;
 
-    return (ans <= SLOPERANGE) ? ans : SLOPERANGE;
+    return ans <= SLOPERANGE ? ans : SLOPERANGE;
 }
 
 //
@@ -331,46 +360,30 @@ static CONSTFUNC int SlopeDiv(unsigned num, unsigned den)
 // killough 5/2/98: reformatted
 //
 
-static PUREFUNC int R_PointOnSide(fixed_t x, fixed_t y, const mapnode_t *node)
+static PUREFUNC R_BSP_OPT int R_PointOnSide(fixed_t x, fixed_t y, const mapnode_t *node)
 {
-    fixed_t dx = (fixed_t)node->dx << FRACBITS;
-    fixed_t dy = (fixed_t)node->dy << FRACBITS;
+    const fixed_t nx = x - ((fixed_t)node->x << FRACBITS);
+    const fixed_t ny = y - ((fixed_t)node->y << FRACBITS);
 
-    fixed_t nx = (fixed_t)node->x << FRACBITS;
-    fixed_t ny = (fixed_t)node->y << FRACBITS;
-
-    if (!dx)
-        return x <= nx ? node->dy > 0 : node->dy < 0;
-
-    if (!dy)
-        return y <= ny ? node->dx < 0 : node->dx > 0;
-
-    x -= nx;
-    y -= ny;
-
-    // Try to quickly decide by looking at sign bits.
-    if ((dy ^ dx ^ x ^ y) < 0)
-        return (dy ^ x) < 0;  // (left is negative)
-
-    return FixedMul(y, node->dx) >= FixedMul(node->dy, x);
+    return FixedMul(ny, node->dx) >= FixedMul(node->dy, nx);
 }
 
 //
-// R_PointInSubsector
+// R_PointInSector
 //
 // killough 5/2/98: reformatted, cleaned up
 
-subsector_t *R_PointInSubsector(fixed_t x, fixed_t y)
+sector_t *R_PointInSector(fixed_t x, fixed_t y)
 {
     int nodenum = numnodes-1;
 
     // special case for trivial maps (single subsector, no nodes)
     if (numnodes == 0)
-        return _g->subsectors;
+        return SS_SECTOR(_g->subsectors);
 
     while (!(nodenum & NF_SUBSECTOR))
         nodenum = nodes[nodenum].children[R_PointOnSide(x, y, nodes+nodenum)];
-    return &_g->subsectors[nodenum & ~NF_SUBSECTOR];
+    return SS_SECTOR(&_g->subsectors[nodenum & ~NF_SUBSECTOR]);
 }
 
 //
@@ -383,97 +396,48 @@ subsector_t *R_PointInSubsector(fixed_t x, fixed_t y)
 //  tantoangle[] table.
 //
 
-
-CONSTFUNC angle_t R_PointToAngle2(fixed_t vx, fixed_t vy, fixed_t x, fixed_t y)
+CONSTFUNC R_BSP_OPT angle_t R_PointToAngle2(const fixed_t vx, const fixed_t vy, fixed_t x, fixed_t y)
 {
     x -= vx;
     y -= vy;
 
-    if ( (!x) && (!y) )
+    if (!x && !y)
         return 0;
 
-    if (x>= 0)
+    const int absx = (x < 0) ? -x : x;
+    const int absy = (y < 0) ? -y : y;
+
+    angle_t base;
+
+    if (absx > absy)
     {
-        // x >=0
-        if (y>= 0)
-        {
-            // y>= 0
-
-            if (x>y)
-            {
-                // octant 0
-                return tantoangle[ SlopeDiv(y,x)];
-            }
-            else
-            {
-                // octant 1
-                return ANG90-1-tantoangle[ SlopeDiv(x,y)];
-            }
-        }
-        else
-        {
-            // y<0
-            y = -y;
-
-            if (x>y)
-            {
-                // octant 8
-                return -tantoangle[SlopeDiv(y,x)];
-            }
-            else
-            {
-                // octant 7
-                return ANG270+tantoangle[ SlopeDiv(x,y)];
-            }
-        }
+        const int slope = SlopeDiv(absy, absx);
+        base = tantoangle[slope];
     }
     else
     {
-        // x<0
-        x = -x;
-
-        if (y>= 0)
-        {
-            // y>= 0
-            if (x>y)
-            {
-                // octant 3
-                return ANG180-1-tantoangle[ SlopeDiv(y,x)];
-            }
-            else
-            {
-                // octant 2
-                return ANG90+ tantoangle[ SlopeDiv(x,y)];
-            }
-        }
-        else
-        {
-            // y<0
-            y = -y;
-
-            if (x>y)
-            {
-                // octant 4
-                return ANG180+tantoangle[ SlopeDiv(y,x)];
-            }
-            else
-            {
-                // octant 5
-                return ANG270-1-tantoangle[ SlopeDiv(x,y)];
-            }
-        }
+        const int slope = SlopeDiv(absx, absy);
+        base = ANG90 - 1 - tantoangle[slope];
     }
-}
 
-static CONSTFUNC angle_t R_PointToAngle(fixed_t x, fixed_t y)
-{
-    return R_PointToAngle2(viewx, viewy, x, y);
-}
+    if (x >= 0)
+    {
+        if (y < 0) base = -base;   // quadrant IV
+    }
+    else
+    {
+        if (y >= 0)
+          base = ANG90 + (ANG90 - base); // quadrant II
+        else
+          base = ANG180 + base; // quadrant III
+    }
 
+    return base;
+}
 
 // killough 5/2/98: move from r_main.c, made static, simplified
 
-static CONSTFUNC fixed_t R_PointToDist(fixed_t x, fixed_t y)
+static CONSTFUNC R_BSP_OPT fixed_t R_PointToDist(fixed_t x, fixed_t y)
 {
     fixed_t dx = D_abs(x - viewx);
     fixed_t dy = D_abs(y - viewy);
@@ -485,49 +449,56 @@ static CONSTFUNC fixed_t R_PointToDist(fixed_t x, fixed_t y)
         dy = t;
     }
 
-    return FixedApproxDiv(dx, finesine[(tantoangle[FixedApproxDiv(dy,dx) >> DBITS] + ANG90) >> ANGLETOFINESHIFT]);
+    return FixedApproxDivInline(dx, finesine[(tantoangle[FixedApproxDivInline(dy,dx) >> DBITS] + ANG90) >> ANGLETOFINESHIFT]);
 }
 
-static const lighttable_t* R_ColourMap(int lightlevel)
+//*****************************************
+// Lighting.
+// Doom's diminishing light: scalelight and zlight (tables.c) give
+// the colormap number for each light level and scale or distance.
+// The colormaps themselves are all in VRAM (vram_tail->lightColormaps).
+//*****************************************
+
+//scalelight is indexed by scale >> LIGHTSCALESHIFT_GBA, and its
+//entries are worked out for this projectiony.
+#define LIGHTSCALESHIFT_GBA 10
+#define NUMLIGHTSCALE 160
+
+static_assert(PROJECTIONY_INT == 128, "scalelight in tables.c is built for projectiony 128");
+static_assert(sizeof(scalelight) == LIGHTLEVELS * NUMLIGHTSCALE, "scalelight size");
+static_assert(sizeof(zlight) == LIGHTLEVELS * MAXLIGHTZ, "zlight size");
+
+//Which colormap objpal_spare->fixedColormap holds.
+static const lighttable_t* objpalFixedSrc;
+
+static inline __attribute__((always_inline)) int R_LightNum(int lightlevel)
 {
-    if (fixedcolormap)
-        return fixedcolormap;
-    else
-    {
-        if (curline)
-        {
-            if (curline->v1.y == curline->v2.y)
-                lightlevel -= 1 << LIGHTSEGSHIFT;
-            else if (curline->v1.x == curline->v2.x)
-                lightlevel += 1 << LIGHTSEGSHIFT;
-        }
-
-        lightlevel += (extralight +_g->gamma) << LIGHTSEGSHIFT;
-
-        int cm = ((256-lightlevel)>>2) - 24;
-
-        if(cm >= NUMCOLORMAPS)
-            cm = NUMCOLORMAPS-1;
-        else if(cm < 0)
-            cm = 0;
-
-        return fullcolormap + cm*256;
-    }
+    return clamp(0, (lightlevel >> LIGHTSEGSHIFT) + extralight, LIGHTLEVELS-1);
 }
 
-
-//Load a colormap into IWRAM.
-static const lighttable_t* R_LoadColorMap(int lightlevel)
+//Doom's fake contrast: walls along the y axis one light level
+//darker, along the x axis one lighter.
+static inline __attribute__((always_inline)) int R_SegLightNum(int lightlevel, const seg_t* seg)
 {
-    const lighttable_t* lm = R_ColourMap(lightlevel);
+    int adjust = 0;
 
-    if(current_colormap_ptr != lm)
-    {
-        BlockCopy(current_colormap, lm, 256);
-        current_colormap_ptr = lm;
-    }
+    if (seg->v1.y == seg->v2.y)
+        adjust = -1;
+    else if (seg->v1.x == seg->v2.x)
+        adjust = 1;
 
-    return current_colormap;
+    return clamp(0, (lightlevel >> LIGHTSEGSHIFT) + extralight + adjust, LIGHTLEVELS-1);
+}
+
+//Colormap for a wall column or sprite at this scale.
+static inline __attribute__((always_inline)) const lighttable_t* R_ScaleColormap(const byte* lights, fixed_t scale)
+{
+    unsigned int k = (unsigned int)scale >> LIGHTSCALESHIFT_GBA;
+
+    if (k >= NUMLIGHTSCALE)
+        k = NUMLIGHTSCALE-1;
+
+    return vram_tail->lightColormaps[lights[k]];
 }
 
 //
@@ -538,9 +509,6 @@ static const lighttable_t* R_LoadColorMap(int lightlevel)
 //  be used. It has also been used with Wolfenstein 3D.
 //
 
-#pragma GCC push_options
-#pragma GCC optimize ("Ofast")
-
 #define COLEXTRABITS 9
 #define COLBITS (FRACBITS + COLEXTRABITS)
 
@@ -549,15 +517,15 @@ inline static void R_DrawColumnPixel(unsigned short* dest, const byte* source, c
     pixel* d = (pixel*)dest;
 
 #ifdef GBA
-    *d = colormap[source[frac>>COLBITS]];
+    *d = colormap[source[frac]];
 #else
-    unsigned int color = colormap[source[frac>>COLBITS]];
+    unsigned int color = colormap[source[frac]];
 
     *d = (color | (color << 8));
 #endif
 }
 
-static void R_DrawColumn (const draw_column_vars_t *dcvars)
+static void __attribute__((flatten)) HOT_CODE R_DrawColumn (const draw_column_vars_t *dcvars)
 {
     int count = (dcvars->yh - dcvars->yl) + 1;
 
@@ -565,12 +533,21 @@ static void R_DrawColumn (const draw_column_vars_t *dcvars)
     if (count <= 0)
         return;
 
+
+#ifndef GBA
+    if(dcvars->yh > viewheight)
+    {
+        lprintf("R_DrawColumn: yh too large (%d)\n", dcvars->yh);
+        return;
+    }
+#endif
+
     const byte *source = dcvars->source;
     const byte *colormap = dcvars->colormap;
 
     unsigned short* dest = drawvars.byte_topleft + ScreenYToOffset(dcvars->yl) + dcvars->x;
 
-    const unsigned int		fracstep = (dcvars->iscale << COLEXTRABITS);
+    const unsigned int        fracstep = (dcvars->iscale << COLEXTRABITS);
     unsigned int frac = (dcvars->texturemid + (dcvars->yl - centery)*dcvars->iscale) << COLEXTRABITS;
 
     // Inner loop that does the actual texture mapping,
@@ -581,46 +558,46 @@ static void R_DrawColumn (const draw_column_vars_t *dcvars)
 
     while(l--)
     {
-        R_DrawColumnPixel(dest, source, colormap, frac); dest+=SCREENWIDTH; frac+=fracstep;
-        R_DrawColumnPixel(dest, source, colormap, frac); dest+=SCREENWIDTH; frac+=fracstep;
-        R_DrawColumnPixel(dest, source, colormap, frac); dest+=SCREENWIDTH; frac+=fracstep;
-        R_DrawColumnPixel(dest, source, colormap, frac); dest+=SCREENWIDTH; frac+=fracstep;
+        R_DrawColumnPixel(dest, source, colormap, frac >> COLBITS); dest+=SCREENWIDTH; frac+=fracstep;
+        R_DrawColumnPixel(dest, source, colormap, frac >> COLBITS); dest+=SCREENWIDTH; frac+=fracstep;
+        R_DrawColumnPixel(dest, source, colormap, frac >> COLBITS); dest+=SCREENWIDTH; frac+=fracstep;
+        R_DrawColumnPixel(dest, source, colormap, frac >> COLBITS); dest+=SCREENWIDTH; frac+=fracstep;
 
-        R_DrawColumnPixel(dest, source, colormap, frac); dest+=SCREENWIDTH; frac+=fracstep;
-        R_DrawColumnPixel(dest, source, colormap, frac); dest+=SCREENWIDTH; frac+=fracstep;
-        R_DrawColumnPixel(dest, source, colormap, frac); dest+=SCREENWIDTH; frac+=fracstep;
-        R_DrawColumnPixel(dest, source, colormap, frac); dest+=SCREENWIDTH; frac+=fracstep;
+        R_DrawColumnPixel(dest, source, colormap, frac >> COLBITS); dest+=SCREENWIDTH; frac+=fracstep;
+        R_DrawColumnPixel(dest, source, colormap, frac >> COLBITS); dest+=SCREENWIDTH; frac+=fracstep;
+        R_DrawColumnPixel(dest, source, colormap, frac >> COLBITS); dest+=SCREENWIDTH; frac+=fracstep;
+        R_DrawColumnPixel(dest, source, colormap, frac >> COLBITS); dest+=SCREENWIDTH; frac+=fracstep;
 
-        R_DrawColumnPixel(dest, source, colormap, frac); dest+=SCREENWIDTH; frac+=fracstep;
-        R_DrawColumnPixel(dest, source, colormap, frac); dest+=SCREENWIDTH; frac+=fracstep;
-        R_DrawColumnPixel(dest, source, colormap, frac); dest+=SCREENWIDTH; frac+=fracstep;
-        R_DrawColumnPixel(dest, source, colormap, frac); dest+=SCREENWIDTH; frac+=fracstep;
+        R_DrawColumnPixel(dest, source, colormap, frac >> COLBITS); dest+=SCREENWIDTH; frac+=fracstep;
+        R_DrawColumnPixel(dest, source, colormap, frac >> COLBITS); dest+=SCREENWIDTH; frac+=fracstep;
+        R_DrawColumnPixel(dest, source, colormap, frac >> COLBITS); dest+=SCREENWIDTH; frac+=fracstep;
+        R_DrawColumnPixel(dest, source, colormap, frac >> COLBITS); dest+=SCREENWIDTH; frac+=fracstep;
 
-        R_DrawColumnPixel(dest, source, colormap, frac); dest+=SCREENWIDTH; frac+=fracstep;
-        R_DrawColumnPixel(dest, source, colormap, frac); dest+=SCREENWIDTH; frac+=fracstep;
-        R_DrawColumnPixel(dest, source, colormap, frac); dest+=SCREENWIDTH; frac+=fracstep;
-        R_DrawColumnPixel(dest, source, colormap, frac); dest+=SCREENWIDTH; frac+=fracstep;
+        R_DrawColumnPixel(dest, source, colormap, frac >> COLBITS); dest+=SCREENWIDTH; frac+=fracstep;
+        R_DrawColumnPixel(dest, source, colormap, frac >> COLBITS); dest+=SCREENWIDTH; frac+=fracstep;
+        R_DrawColumnPixel(dest, source, colormap, frac >> COLBITS); dest+=SCREENWIDTH; frac+=fracstep;
+        R_DrawColumnPixel(dest, source, colormap, frac >> COLBITS); dest+=SCREENWIDTH; frac+=fracstep;
     }
 
     unsigned int r = (count & 15);
 
     switch(r)
     {
-        case 15:    R_DrawColumnPixel(dest, source, colormap, frac); dest+=SCREENWIDTH; frac+=fracstep;
-        case 14:    R_DrawColumnPixel(dest, source, colormap, frac); dest+=SCREENWIDTH; frac+=fracstep;
-        case 13:    R_DrawColumnPixel(dest, source, colormap, frac); dest+=SCREENWIDTH; frac+=fracstep;
-        case 12:    R_DrawColumnPixel(dest, source, colormap, frac); dest+=SCREENWIDTH; frac+=fracstep;
-        case 11:    R_DrawColumnPixel(dest, source, colormap, frac); dest+=SCREENWIDTH; frac+=fracstep;
-        case 10:    R_DrawColumnPixel(dest, source, colormap, frac); dest+=SCREENWIDTH; frac+=fracstep;
-        case 9:     R_DrawColumnPixel(dest, source, colormap, frac); dest+=SCREENWIDTH; frac+=fracstep;
-        case 8:     R_DrawColumnPixel(dest, source, colormap, frac); dest+=SCREENWIDTH; frac+=fracstep;
-        case 7:     R_DrawColumnPixel(dest, source, colormap, frac); dest+=SCREENWIDTH; frac+=fracstep;
-        case 6:     R_DrawColumnPixel(dest, source, colormap, frac); dest+=SCREENWIDTH; frac+=fracstep;
-        case 5:     R_DrawColumnPixel(dest, source, colormap, frac); dest+=SCREENWIDTH; frac+=fracstep;
-        case 4:     R_DrawColumnPixel(dest, source, colormap, frac); dest+=SCREENWIDTH; frac+=fracstep;
-        case 3:     R_DrawColumnPixel(dest, source, colormap, frac); dest+=SCREENWIDTH; frac+=fracstep;
-        case 2:     R_DrawColumnPixel(dest, source, colormap, frac); dest+=SCREENWIDTH; frac+=fracstep;
-        case 1:     R_DrawColumnPixel(dest, source, colormap, frac);
+        case 15:    R_DrawColumnPixel(dest, source, colormap, frac >> COLBITS); dest+=SCREENWIDTH; frac+=fracstep; [[fallthrough]];
+        case 14:    R_DrawColumnPixel(dest, source, colormap, frac >> COLBITS); dest+=SCREENWIDTH; frac+=fracstep; [[fallthrough]];
+        case 13:    R_DrawColumnPixel(dest, source, colormap, frac >> COLBITS); dest+=SCREENWIDTH; frac+=fracstep; [[fallthrough]];
+        case 12:    R_DrawColumnPixel(dest, source, colormap, frac >> COLBITS); dest+=SCREENWIDTH; frac+=fracstep; [[fallthrough]];
+        case 11:    R_DrawColumnPixel(dest, source, colormap, frac >> COLBITS); dest+=SCREENWIDTH; frac+=fracstep; [[fallthrough]];
+        case 10:    R_DrawColumnPixel(dest, source, colormap, frac >> COLBITS); dest+=SCREENWIDTH; frac+=fracstep; [[fallthrough]];
+        case 9:     R_DrawColumnPixel(dest, source, colormap, frac >> COLBITS); dest+=SCREENWIDTH; frac+=fracstep; [[fallthrough]];
+        case 8:     R_DrawColumnPixel(dest, source, colormap, frac >> COLBITS); dest+=SCREENWIDTH; frac+=fracstep; [[fallthrough]];
+        case 7:     R_DrawColumnPixel(dest, source, colormap, frac >> COLBITS); dest+=SCREENWIDTH; frac+=fracstep; [[fallthrough]];
+        case 6:     R_DrawColumnPixel(dest, source, colormap, frac >> COLBITS); dest+=SCREENWIDTH; frac+=fracstep; [[fallthrough]];
+        case 5:     R_DrawColumnPixel(dest, source, colormap, frac >> COLBITS); dest+=SCREENWIDTH; frac+=fracstep; [[fallthrough]];
+        case 4:     R_DrawColumnPixel(dest, source, colormap, frac >> COLBITS); dest+=SCREENWIDTH; frac+=fracstep; [[fallthrough]];
+        case 3:     R_DrawColumnPixel(dest, source, colormap, frac >> COLBITS); dest+=SCREENWIDTH; frac+=fracstep; [[fallthrough]];
+        case 2:     R_DrawColumnPixel(dest, source, colormap, frac >> COLBITS); dest+=SCREENWIDTH; frac+=fracstep; [[fallthrough]];
+        case 1:     R_DrawColumnPixel(dest, source, colormap, frac >> COLBITS);
     }
 }
 
@@ -637,7 +614,7 @@ static void R_DrawColumnHiRes(const draw_column_vars_t *dcvars)
 
     volatile unsigned short* dest = drawvars.byte_topleft + ScreenYToOffset(dcvars->yl) + dcvars->x;
 
-    const unsigned int		fracstep = (dcvars->iscale << COLEXTRABITS);
+    const unsigned int fracstep = (dcvars->iscale << COLEXTRABITS);
     unsigned int frac = (dcvars->texturemid + (dcvars->yl - centery)*dcvars->iscale) << COLEXTRABITS;
 
     // Inner loop that does the actual texture mapping,
@@ -658,22 +635,24 @@ static void R_DrawColumnHiRes(const draw_column_vars_t *dcvars)
         shift = 8;
     }
 
-    while(count--)
+    do
     {
         unsigned int old = *dest;
-        unsigned int color = colormap[source[frac>>COLBITS]];
+        const unsigned int color = colormap[source[frac>>COLBITS]];
 
         *dest = ((old & mask) | (color << shift));
 
         dest+=SCREENWIDTH;
         frac+=fracstep;
-    }
+
+    } while(--count);
+
 }
 
 #define FUZZOFF (SCREENWIDTH)
-#define FUZZTABLE 50
+#define FUZZTABLE 64
 
-static const int fuzzoffset[FUZZTABLE] =
+static const signed char fuzzoffset[FUZZTABLE] =
 {
     FUZZOFF,-FUZZOFF,FUZZOFF,-FUZZOFF,FUZZOFF,FUZZOFF,-FUZZOFF,
     FUZZOFF,FUZZOFF,-FUZZOFF,FUZZOFF,FUZZOFF,FUZZOFF,-FUZZOFF,
@@ -681,7 +660,9 @@ static const int fuzzoffset[FUZZTABLE] =
     FUZZOFF,-FUZZOFF,-FUZZOFF,FUZZOFF,FUZZOFF,FUZZOFF,FUZZOFF,-FUZZOFF,
     FUZZOFF,-FUZZOFF,FUZZOFF,FUZZOFF,-FUZZOFF,-FUZZOFF,FUZZOFF,
     FUZZOFF,-FUZZOFF,-FUZZOFF,-FUZZOFF,-FUZZOFF,FUZZOFF,FUZZOFF,
-    FUZZOFF,FUZZOFF,-FUZZOFF,FUZZOFF,FUZZOFF,-FUZZOFF,FUZZOFF
+    FUZZOFF,FUZZOFF,-FUZZOFF,FUZZOFF,FUZZOFF,-FUZZOFF,FUZZOFF,
+    FUZZOFF,-FUZZOFF,FUZZOFF,-FUZZOFF,FUZZOFF,FUZZOFF,-FUZZOFF,
+    FUZZOFF,FUZZOFF,-FUZZOFF,FUZZOFF,FUZZOFF,FUZZOFF,-FUZZOFF
 };
 
 //
@@ -711,27 +692,23 @@ static void R_DrawFuzzColumn (const draw_column_vars_t *dcvars)
     if (count <= 0)
         return;
 
-    const byte* colormap = &fullcolormap[6*256];
+    const byte* colormap = vram_tail->lightColormaps[6];
 
     unsigned short* dest = drawvars.byte_topleft + ScreenYToOffset(dc_yl) + dcvars->x;
 
     unsigned int fuzzpos = _g->fuzzpos;
 
     do
-    {        
-        R_DrawColumnPixel(dest, (const byte*)&dest[fuzzoffset[fuzzpos]], colormap, 0); dest += SCREENWIDTH;  fuzzpos++;
+    {
+        R_DrawColumnPixel(dest, (const byte*)(&dest[fuzzoffset[fuzzpos]]), colormap, 0);
+        dest += SCREENWIDTH;
+        fuzzpos++;
 
-        if(fuzzpos >= 50)
-            fuzzpos = 0;
-
+        fuzzpos &= (FUZZTABLE-1);
     } while(--count);
 
     _g->fuzzpos = fuzzpos;
 }
-
-#pragma GCC pop_options
-
-
 
 //
 // R_DrawMaskedColumn
@@ -782,6 +759,65 @@ static void R_DrawMaskedColumn(R_DrawColumn_f colfunc, draw_column_vars_t *dcvar
     dcvars->texturemid = basetexturemid;
 }
 
+//*******************************************
+// High detail sprites.
+// Each pixel has two samples, at the centres of its left (low byte)
+// and right halves. Where both halves come from the same texture
+// column the pixel is drawn whole, otherwise each half is drawn.
+// (Merging the two columns' posts to write both halves at once was
+// tried: sprites draw few pixels, and the merge cost as much as it
+// saved.)
+//*******************************************
+
+//vis->startfrac is the texel under the left half of x1. Halves whose
+//sample is outside the patch (only at the sprite's edges) are skipped.
+static void R_DrawVisSpriteHiRes(const vissprite_t* vis, draw_column_vars_t* dcvars)
+{
+    const patch_t* patch = vis->patch;
+    const unsigned int width = patch->width;
+
+    const fixed_t step = vis->xiscale >> 1; //Per half pixel.
+    fixed_t frac = vis->startfrac;
+
+    for (int x = vis->x1; x <= vis->x2; x++)
+    {
+        const fixed_t fracr = frac + step;
+
+        const column_t* columnl = NULL;
+        const column_t* columnr = NULL;
+
+        if ((unsigned int)(frac >> FRACBITS) < width)
+            columnl = (const column_t *)((const byte *)patch + patch->columnofs[frac >> FRACBITS]);
+
+        if ((unsigned int)(fracr >> FRACBITS) < width)
+            columnr = (const column_t *)((const byte *)patch + patch->columnofs[fracr >> FRACBITS]);
+
+        dcvars->x = x;
+
+        if (columnl && columnl == columnr)
+        {
+            //Both halves the same: draw the whole pixel.
+            R_DrawMaskedColumn(R_DrawColumn, dcvars, columnl);
+        }
+        else
+        {
+            if (columnl)
+            {
+                dcvars->odd_pixel = false;
+                R_DrawMaskedColumn(R_DrawColumnHiRes, dcvars, columnl);
+            }
+
+            if (columnr)
+            {
+                dcvars->odd_pixel = true;
+                R_DrawMaskedColumn(R_DrawColumnHiRes, dcvars, columnr);
+            }
+        }
+
+        frac = fracr + step;
+    }
+}
+
 //
 // R_DrawVisSprite
 //  mfloorclip and mceilingclip should also be set.
@@ -793,7 +829,6 @@ static void R_DrawVisSprite(const vissprite_t *vis)
 
     R_DrawColumn_f colfunc = R_DrawColumn;
     draw_column_vars_t dcvars;
-    boolean hires = false;
 
     R_SetDefaultDrawColumnVars(&dcvars);
 
@@ -804,13 +839,6 @@ static void R_DrawVisSprite(const vissprite_t *vis)
 
     if (!dcvars.colormap)   // NULL colormap = shadow draw
         colfunc = R_DrawFuzzColumn;    // killough 3/14/98
-    else
-    {
-        hires = highDetail;
-
-        if(hires)
-            colfunc = R_DrawColumnHiRes;
-    }
 
     // proff 11/06/98: Changed for high-res
     dcvars.iscale = vis->iscale;
@@ -820,18 +848,18 @@ static void R_DrawVisSprite(const vissprite_t *vis)
     spryscale = vis->scale;
     sprtopscreen = centeryfrac - FixedMul(dcvars.texturemid, spryscale);
 
+    //Shadows are always low detail (see R_SpriteSamples).
+    if (highDetail && dcvars.colormap)
+    {
+        R_DrawVisSpriteHiRes(vis, &dcvars);
+        return;
+    }
 
     const patch_t *patch = vis->patch;
 
-    fixed_t xiscale = vis->xiscale;
+    const fixed_t xiscale = vis->xiscale;
 
-    if(hires)
-        xiscale >>= 1;
-
-    dcvars.x = vis->x1;
-    dcvars.odd_pixel = false;
-
-    while(dcvars.x < SCREENWIDTH)
+    for (dcvars.x = vis->x1; dcvars.x <= vis->x2; dcvars.x++)
     {
         const column_t* column = (const column_t *) ((const byte *)patch + patch->columnofs[frac >> FRACBITS]);
         R_DrawMaskedColumn(colfunc, &dcvars, column);
@@ -840,67 +868,57 @@ static void R_DrawVisSprite(const vissprite_t *vis)
 
         if(((frac >> FRACBITS) >= patch->width) || frac < 0)
             break;
-
-        dcvars.odd_pixel = true;
-
-        if(!hires)
-            dcvars.x++;
-
-        if(dcvars.x >= SCREENWIDTH)
-            break;
-
-
-        const column_t* column2 = (const column_t *) ((const byte *)patch + patch->columnofs[frac >> FRACBITS]);
-        R_DrawMaskedColumn(colfunc, &dcvars, column2);
-
-        frac += xiscale;
-
-        if(((frac >> FRACBITS) >= patch->width) || frac < 0)
-            break;
-
-        dcvars.x++;
-        dcvars.odd_pixel = false;
     }
 }
 
-static const column_t* R_GetColumn(const texture_t* texture, int texcolumn)
+//Composited 128 byte texture column, built by GbaWadUtil.
+inline static const byte* R_GetTextureColumn(const texture_t* texture, int texcolumn)
 {
-    const unsigned int patchcount = texture->patchcount;
-    const unsigned int widthmask = texture->widthmask;
+    return texcolpool + (texture->colids[texcolumn & texture->widthmask] << 7);
+}
 
-    const int xc = texcolumn & widthmask;
+//
+// R_DrawMaskedTextureColumn
+// Masked mid textures. Like R_DrawMaskedColumn, but the
+// runs of opaque rows are separate from the pixels, which
+// are the texture's composited column.
+//
+static void R_DrawMaskedTextureColumn(draw_column_vars_t *dcvars, const texture_t* texture, int texcolumn)
+{
+    const int xc = texcolumn & texture->widthmask;
 
-    if(patchcount == 1)
+    const texrun_t* run = &texcolruns[texture->colids[texture->width + xc]];
+
+    dcvars->source = texcolpool + (texture->colids[xc] << 7);
+
+    const int fclip_x = mfloorclip[dcvars->x];
+    const int cclip_x = mceilingclip[dcvars->x];
+
+    while (run->topdelta != 0xff)
     {
-        //simple texture.
-        const patch_t* patch = texture->patches[0].patch;
+        // calculate unclipped screen coordinates for run
+        const int topscreen = sprtopscreen + spryscale*run->topdelta;
+        const int bottomscreen = topscreen + spryscale*run->length;
 
-        return (const column_t *) ((const byte *)patch + patch->columnofs[xc]);
-    }
-    else
-    {
-        unsigned int i = 0;
+        int yh = (bottomscreen-1)>>FRACBITS;
+        int yl = (topscreen+FRACUNIT-1)>>FRACBITS;
 
-        do
+        if(yh >= fclip_x)
+            yh = fclip_x - 1;
+
+        if(yl <= cclip_x)
+            yl = cclip_x + 1;
+
+        if (yh < viewheight && yl <= yh)
         {
-            const texpatch_t* patch = &texture->patches[i];
+            dcvars->yh = yh;
+            dcvars->yl = yl;
 
-            const patch_t* realpatch = patch->patch;
+            R_DrawColumn (dcvars);
+        }
 
-            const int x1 = patch->originx;
-
-            if(xc < x1)
-                continue;
-
-            const int x2 = x1 + realpatch->width;
-
-            if(xc < x2)
-                return (const column_t *)((const byte *)realpatch + realpatch->columnofs[xc-x1]);
-
-        } while(++i < patchcount);
+        run++;
     }
-
-    return NULL;
 }
 
 
@@ -921,7 +939,6 @@ static const texture_t* R_GetOrLoadTexture(int tex_num)
 
 static void R_RenderMaskedSegRange(const drawseg_t *ds, int x1, int x2)
 {
-    int      texnum;
     draw_column_vars_t dcvars;
 
     R_SetDefaultDrawColumnVars(&dcvars);
@@ -935,8 +952,9 @@ static void R_RenderMaskedSegRange(const drawseg_t *ds, int x1, int x2)
     frontsector = SG_FRONTSECTOR(curline);
     backsector = SG_BACKSECTOR(curline);
 
-    texnum = _g->sides[curline->sidenum].midtexture;
-    texnum = texturetranslation[texnum];
+    const side_t* side = SIDE(curline->sidenum);
+
+    const int texnum = texturetranslation[side->midtexture];
 
     // killough 4/13/98: get correct lightlevel for 2s normal textures
     rw_lightlevel = frontsector->lightlevel;
@@ -962,11 +980,17 @@ static void R_RenderMaskedSegRange(const drawseg_t *ds, int x1, int x2)
         dcvars.texturemid = dcvars.texturemid - viewz;
     }
 
-    dcvars.texturemid += (_g->sides[curline->sidenum].rowoffset << FRACBITS);
+    dcvars.texturemid += (side->rowoffset << FRACBITS);
 
     const texture_t* texture = R_GetOrLoadTexture(texnum);
 
-    dcvars.colormap = R_LoadColorMap(rw_lightlevel);
+    //Per column light from the scale, unless the colormap is fixed.
+    const byte* lights = NULL;
+
+    if (fixedcolormap)
+        dcvars.colormap = objpal_spare->fixedColormap;
+    else
+        lights = scalelight[R_SegLightNum(rw_lightlevel, curline)];
 
     // draw the columns
     for (dcvars.x = x1 ; dcvars.x <= x2 ; dcvars.x++, spryscale += rw_scalestep)
@@ -975,31 +999,32 @@ static void R_RenderMaskedSegRange(const drawseg_t *ds, int x1, int x2)
 
         if (xc != SHRT_MAX) // dropoff overflow
         {
+            if (lights)
+                dcvars.colormap = R_ScaleColormap(lights, spryscale);
+
             sprtopscreen = centeryfrac - FixedMul(dcvars.texturemid, spryscale);
 
             dcvars.iscale = FixedReciprocal((unsigned)spryscale);
 
             // draw the texture
-            const column_t* column = R_GetColumn(texture, xc);
-
-            R_DrawMaskedColumn(R_DrawColumn, &dcvars, column);
+            R_DrawMaskedTextureColumn(&dcvars, texture, xc);
 
             maskedtexturecol[dcvars.x] = SHRT_MAX; // dropoff overflow
         }
     }
 
-    curline = NULL; /* cph 2001/11/18 - must clear curline now we're done with it, so R_ColourMap doesn't try using it for other things */
+    curline = NULL; /* cph 2001/11/18 - must clear curline now we're done with it */
 }
 
 
 // killough 5/2/98: reformatted
 
-static PUREFUNC int R_PointOnSegSide(fixed_t x, fixed_t y, const seg_t *line)
+static inline int R_PointOnSegSide(fixed_t x, fixed_t y, const seg_t *line)
 {
-    const fixed_t lx = line->v1.x;
-    const fixed_t ly = line->v1.y;
-    const fixed_t ldx = line->v2.x - lx;
-    const fixed_t ldy = line->v2.y - ly;
+    const fixed_t lx = (fixed_t)line->v1.x << FRACBITS;
+    const fixed_t ly = (fixed_t)line->v1.y << FRACBITS;
+    const int ldx = line->v2.x - line->v1.x;    // map units
+    const int ldy = line->v2.y - line->v1.y;
 
     if (!ldx)
         return x <= lx ? ldy > 0 : ldy < 0;
@@ -1010,27 +1035,78 @@ static PUREFUNC int R_PointOnSegSide(fixed_t x, fixed_t y, const seg_t *line)
     x -= lx;
     y -= ly;
 
-    // Try to quickly decide by looking at sign bits.
-    if ((ldy ^ ldx ^ x ^ y) < 0)
-        return (ldy ^ x) < 0;          // (left is negative)
-
-    return FixedMul(y, ldx>>FRACBITS) >= FixedMul(ldy>>FRACBITS, x);
+    return FixedMul(y, ldx) >= FixedMul(ldy, x);
 }
-
 
 //
 // R_DrawSprite
 //
 
+//Number of entries in the vram_tail->dsclip* arrays this frame.
+static unsigned int num_dsclip;
+
+//Summarise the drawsegs that can clip sprites (those with a
+//silhouette or a masked mid texture), in drawseg order.
+static void R_BuildDrawsegClip(void)
+{
+    const drawseg_t* drawsegs = _g->drawsegs;
+    unsigned int n = 0;
+
+    for (const drawseg_t* ds = drawsegs; ds < ds_p; ds++)
+    {
+        if (!ds->silhouette && !ds->maskedtexturecol)
+            continue;
+
+        vram_tail->dsclipXkey[n] = ((unsigned int)ds->x2 << 16) | (255 - ds->x1);
+
+        if (ds->scale1 > ds->scale2)
+        {
+            vram_tail->dsclipLowscale[n] = ds->scale2;
+            vram_tail->dsclipScale[n] = ds->scale1;
+        }
+        else
+        {
+            vram_tail->dsclipLowscale[n] = ds->scale1;
+            vram_tail->dsclipScale[n] = ds->scale2;
+        }
+
+        vram1_spare->dsclipInfo[n] = (ds - drawsegs) | (ds->maskedtexturecol ? DSCLIP_MASKED : 0);
+
+        n++;
+    }
+
+    num_dsclip = n;
+}
+
+// Return the next summary xkey below xk (scanning down to first)
+// that overlaps the sprite, or NULL.
+// Both halves of (xkey - skey) are >= 0 only if the drawseg
+// overlaps the sprite: the high half is dx2 - sx1 and the
+// low half is sx2 - dx1. Values are < 256, so a negative half
+// sets bit 31 or bit 15. (A borrow from the low half only
+// happens when the low test has already failed.)
+// Kept out of line so the scan loop has registers to itself.
+static __attribute__((noinline)) const unsigned int* R_NextClipSeg(const unsigned int* xk, const unsigned int* first, unsigned int skey)
+{
+    while (xk-- > first)
+    {
+        if (!((*xk - skey) & 0x80008000))
+            return xk;
+    }
+
+    return NULL;
+}
+
 static void R_DrawSprite (const vissprite_t* spr)
 {
-    short* clipbot = floorclip;
-    short* cliptop = ceilingclip;
+    short* clipbot = oam_spare->floorclip;
+    short* cliptop = oam_spare->ceilingclip;
 
-    fixed_t scale;
-    fixed_t lowscale;
+    const int sx1 = spr->x1;
+    const int sx2 = spr->x2;
+    const fixed_t sprscale = spr->scale;
 
-    for (int x = spr->x1 ; x<=spr->x2 ; x++)
+    for (int x = sx1 ; x<=sx2 ; x++)
     {
         clipbot[x] = viewheight;
         cliptop[x] = -1;
@@ -1044,31 +1120,33 @@ static void R_DrawSprite (const vissprite_t* spr)
     // (pointer check was originally nonportable
     // and buggy, by going past LEFT end of array):
 
+    // Scan the summary (R_BuildDrawsegClip) rather than the
+    // drawsegs, and only read a drawseg if it covers the sprite.
+
+    const unsigned int skey = ((unsigned int)sx1 << 16) | (255 - sx2);
+
     const drawseg_t* drawsegs  =_g->drawsegs;
+    const unsigned int* dsxkey = vram_tail->dsclipXkey;
 
-    for (const drawseg_t* ds = ds_p; ds-- > drawsegs; )  // new -- killough
+    // determine which drawsegs obscure the sprite
+    for (const unsigned int* xk = dsxkey + num_dsclip; (xk = R_NextClipSeg(xk, dsxkey, skey)); )  // new -- killough
     {
-        // determine if the drawseg obscures the sprite
-        if (ds->x1 > spr->x2 || ds->x2 < spr->x1 || (!ds->silhouette && !ds->maskedtexturecol))
-            continue;      // does not cover sprite
+        const unsigned int i = xk - dsxkey;
+        const unsigned int xkey = *xk;
 
-        const int r1 = ds->x1 < spr->x1 ? spr->x1 : ds->x1;
-        const int r2 = ds->x2 > spr->x2 ? spr->x2 : ds->x2;
+        const int dx1 = 255 - (int)(xkey & 0xffff);
+        const int dx2 = xkey >> 16;
 
-        if (ds->scale1 > ds->scale2)
-        {
-            lowscale = ds->scale2;
-            scale = ds->scale1;
-        }
-        else
-        {
-            lowscale = ds->scale1;
-            scale = ds->scale2;
-        }
+        const unsigned int info = (unsigned short)vram1_spare->dsclipInfo[i];
 
-        if (scale < spr->scale || (lowscale < spr->scale && !R_PointOnSegSide (spr->gx, spr->gy, ds->curline)))
+        const drawseg_t* ds = drawsegs + (info & ~DSCLIP_MASKED);
+
+        const int r1 = dx1 < sx1 ? sx1 : dx1;
+        const int r2 = dx2 > sx2 ? sx2 : dx2;
+
+        if (vram_tail->dsclipScale[i] < sprscale || (vram_tail->dsclipLowscale[i] < sprscale && !R_PointOnSegSide (spr->gx, spr->gy, ds->curline)))
         {
-            if (ds->maskedtexturecol)       // masked mid texture?
+            if (info & DSCLIP_MASKED)       // masked mid texture?
                 R_RenderMaskedSegRange(ds, r1, r2);
 
             continue;               // seg is behind sprite
@@ -1106,38 +1184,49 @@ static void R_DrawSprite (const vissprite_t* spr)
 }
 
 
+//Where a sprite pixel's samples are, as fractions of a pixel: its centre
+//in low detail, or the centres of its left and right halves in high
+//detail (shadows are always low detail). A pixel is drawn if any of its
+//samples is inside the sprite, so the first and last pixels may have
+//only one half inside it in high detail.
+static void R_SpriteSamples(bool hires, fixed_t* first, fixed_t* last)
+{
+    *first = hires ? FRACUNIT/4 : FRACUNIT/2;
+    *last = hires ? (3*FRACUNIT)/4 : FRACUNIT/2;
+}
+
 //
 // R_DrawPSprite
 //
 
 static void R_DrawPSprite (pspdef_t *psp, int lightlevel)
 {
-    int           x1, x2;
-    spritedef_t   *sprdef;
-    spriteframe_t *sprframe;
-    boolean       flip;
-    vissprite_t   *vis;
-    vissprite_t   avis;
     int           width;
     fixed_t       topoffset;
 
     // decide which patch to use
-    sprdef = &_g->sprites[psp->state->sprite];
-
-    sprframe = &sprdef->spriteframes[psp->state->frame & FF_FRAMEMASK];
-
-    flip = (boolean) SPR_FLIPPED(sprframe, 0);
+    const spritedef_t* sprdef = &_g->sprites[psp->state->sprite];
+    const spriteframe_t* sprframe = &sprdef->spriteframes[psp->state->frame & FF_FRAMEMASK];
 
     const patch_t* patch = W_CacheLumpNum(sprframe->lump[0]+_g->firstspritelump);
+
     // calculate edges of the shape
-    fixed_t       tx;
-    tx = psp->sx-160*FRACUNIT;
+    fixed_t tx = psp->sx-160*FRACUNIT;
 
     tx -= patch->leftoffset<<FRACBITS;
-    x1 = (centerxfrac + FixedMul (tx, pspritescale))>>FRACBITS;
+    const fixed_t xl = centerxfrac + FixedMul (tx, pspritescale);
 
     tx += patch->width<<FRACBITS;
-    x2 = ((centerxfrac + FixedMul (tx, pspritescale) ) >>FRACBITS) - 1;
+    const fixed_t xr = centerxfrac + FixedMul (tx, pspritescale);
+
+    const bool shadow = _g->player.powers[pw_invisibility] > 4*32 || _g->player.powers[pw_invisibility] & 8;
+
+    fixed_t sample1, sample2;
+    R_SpriteSamples(highDetail && !shadow, &sample1, &sample2);
+
+    // Columns with a sample within [xl, xr).
+    const int x1 = (xl - sample2 + FRACUNIT - 1) >> FRACBITS;
+    const int x2 = ((xr - sample1 + FRACUNIT - 1) >> FRACBITS) - 1;
 
     width = patch->width;
     topoffset = patch->topoffset<<FRACBITS;
@@ -1145,47 +1234,47 @@ static void R_DrawPSprite (pspdef_t *psp, int lightlevel)
 
 
     // off the side
-    if (x2 < 0 || x1 > SCREENWIDTH)
+    if (x2 < 0 || x1 >= SCREENWIDTH || x2 < x1)
         return;
 
     // store information in a vissprite
-    vis = &avis;
-    vis->mobjflags = 0;
-    // killough 12/98: fix psprite positioning problem
-    vis->texturemid = (BASEYCENTER<<FRACBITS) /* +  FRACUNIT/2 */ -
-            (psp->sy-topoffset);
-    vis->x1 = x1 < 0 ? 0 : x1;
-    vis->x2 = x2 >= SCREENWIDTH ? SCREENWIDTH-1 : x2;
+    vissprite_t vis;
+    vis.mobjflags = 0;
+    vis.texturemid = (BASEYCENTER<<FRACBITS) - (psp->sy-topoffset);
+    vis.x1 = max(x1, 0);
+    vis.x2 = min(x2, SCREENWIDTH-1);
     // proff 11/06/98: Added for high-res
-    vis->scale = pspriteyscale;
-    vis->iscale = pspriteyiscale;
+    vis.scale = pspriteyscale;
+    vis.iscale = pspriteyiscale;
+
+    const bool flip = (bool) SPR_FLIPPED(sprframe, 0);
+
+    // Texel under the first sample of the first drawn pixel.
+    const fixed_t frac = FixedMul((vis.x1 << FRACBITS) + sample1 - xl, pspriteiscale);
 
     if (flip)
     {
-        vis->xiscale = - pspriteiscale;
-        vis->startfrac = (width<<FRACBITS)-1;
+        vis.xiscale = - pspriteiscale;
+        vis.startfrac = ((width<<FRACBITS)-1) - frac;
     }
     else
     {
-        vis->xiscale = pspriteiscale;
-        vis->startfrac = 0;
+        vis.xiscale = pspriteiscale;
+        vis.startfrac = frac;
     }
 
-    if (vis->x1 > x1)
-        vis->startfrac += vis->xiscale*(vis->x1-x1);
+    vis.patch = patch;
 
-    vis->patch = patch;
-
-    if (_g->player.powers[pw_invisibility] > 4*32 || _g->player.powers[pw_invisibility] & 8)
-        vis->colormap = NULL;                    // shadow draw
+    if (shadow)
+        vis.colormap = NULL;                    // shadow draw
     else if (fixedcolormap)
-        vis->colormap = fixedcolormap;           // fixed color
+        vis.colormap = objpal_spare->fixedColormap;             // fixed color
     else if (psp->state->frame & FF_FULLBRIGHT)
-        vis->colormap = fullcolormap;            // full bright // killough 3/20/98
+        vis.colormap = vram_tail->lightColormaps[0];            // full bright // killough 3/20/98
     else
-        vis->colormap = R_LoadColorMap(lightlevel);  // local light
+        vis.colormap = vram_tail->lightColormaps[scalelight[R_LightNum(lightlevel)][NUMLIGHTSCALE-1]];  // local light, nearest
 
-    R_DrawVisSprite(vis);
+    R_DrawVisSprite(&vis);
 }
 
 
@@ -1197,12 +1286,12 @@ static void R_DrawPSprite (pspdef_t *psp, int lightlevel)
 static void R_DrawPlayerSprites(void)
 {
 
-  int i, lightlevel = _g->player.mo->subsector->sector->lightlevel;
+  int i, lightlevel = _g->player.mo->sector->lightlevel;
   pspdef_t *psp;
 
   // clip to screen bounds
-  mfloorclip = screenheightarray;
-  mceilingclip = negonearray;
+  mfloorclip = oam_spare->screenheightarray;
+  mceilingclip = oam_spare->negonearray;
 
   // add all active psprites
   for (i=0, psp=_g->player.psprites; i<NUMPSPRITES; i++,psp++)
@@ -1232,9 +1321,9 @@ static void R_SortVisSprites (void)
     if (i)
     {
         while (--i>=0)
-            vissprite_ptrs[i] = _g->vissprites+i;
+            vram1_spare->vissprite_ptrs[i] = _g->vissprites+i;
 
-        qsort(vissprite_ptrs, num_vissprite, sizeof (vissprite_t*), compare);
+        qsort(vram1_spare->vissprite_ptrs, num_vissprite, sizeof (vissprite_t*), compare);
     }
 }
 
@@ -1251,9 +1340,12 @@ static void R_DrawMasked(void)
 
     R_SortVisSprites();
 
+    if (num_vissprite)
+        R_BuildDrawsegClip();
+
     // draw all vissprites back to front
     for (i = num_vissprite ;--i>=0; )
-        R_DrawSprite(vissprite_ptrs[i]);         // killough
+        R_DrawSprite(vram1_spare->vissprite_ptrs[i]);         // killough
 
     // render any remaining masked mid textures
 
@@ -1281,27 +1373,16 @@ static void R_DrawMasked(void)
 //  and the inner loop has to step in texture space u and v.
 //
 
-#pragma GCC push_options
-#pragma GCC optimize ("Ofast")
-
-inline static void R_DrawSpanPixel(unsigned short* dest, const byte* source, const byte* colormap, unsigned int position)
+inline static void R_DrawSpanPixel(unsigned short* dest, const byte* source, const byte* colormap, unsigned int position, unsigned int position2, unsigned int mask)
 {
+    const unsigned int p1 = colormap[source[((position >> 4) & mask) | (position >> 26)]];
+    const unsigned int p2 = colormap[source[((position2 >> 4) & mask) | (position2 >> 26)]];
 
- pixel* d = (pixel*)dest;
-
-#ifdef GBA
-    *d = colormap[source[((position >> 4) & 0x0fc0) | (position >> 26)]];
-#else
-    unsigned int color = colormap[source[((position >> 4) & 0x0fc0) | (position >> 26)]];
-
-    *d = (color | (color << 8));
-#endif
+    *dest = (p1 | (p2 << 8));
 }
 
-static void R_DrawSpan(unsigned int y, unsigned int x1, unsigned int x2, const draw_span_vars_t *dsvars)
+static void R_DrawSpan(unsigned int y, unsigned int x1, const unsigned int count, const draw_span_vars_t *dsvars)
 {
-    unsigned int count = (x2 - x1);
-
     const byte *source = dsvars->source;
     const byte *colormap = dsvars->colormap;
 
@@ -1310,77 +1391,83 @@ static void R_DrawSpan(unsigned int y, unsigned int x1, unsigned int x2, const d
     const unsigned int step = dsvars->step;
     unsigned int position = dsvars->position;
 
-    unsigned int l = (count >> 4);
+    //Keep the mask in a register so the shift folds into the AND.
+    //(and rd, rmask, rpos, lsr #4) instead of (lsr) + (and #imm).
+    unsigned int mask = 0x0fc0;
 
-    while(l--)
+#ifdef GBA
+    __asm__("" : "+r"(mask));
+#endif
+
+    unsigned int l = (count >> 3);
+
+    if(l)
     {
-        R_DrawSpanPixel(dest, source, colormap, position); dest++; position+=step;
-        R_DrawSpanPixel(dest, source, colormap, position); dest++; position+=step;
-        R_DrawSpanPixel(dest, source, colormap, position); dest++; position+=step;
-        R_DrawSpanPixel(dest, source, colormap, position); dest++; position+=step;
+        do
+        {
+            R_DrawSpanPixel(dest, source, colormap, position, position + step, mask); dest++; position+=step*2;
+            R_DrawSpanPixel(dest, source, colormap, position, position + step, mask); dest++; position+=step*2;
+            R_DrawSpanPixel(dest, source, colormap, position, position + step, mask); dest++; position+=step*2;
+            R_DrawSpanPixel(dest, source, colormap, position, position + step, mask); dest++; position+=step*2;
 
-        R_DrawSpanPixel(dest, source, colormap, position); dest++; position+=step;
-        R_DrawSpanPixel(dest, source, colormap, position); dest++; position+=step;
-        R_DrawSpanPixel(dest, source, colormap, position); dest++; position+=step;
-        R_DrawSpanPixel(dest, source, colormap, position); dest++; position+=step;
-
-        R_DrawSpanPixel(dest, source, colormap, position); dest++; position+=step;
-        R_DrawSpanPixel(dest, source, colormap, position); dest++; position+=step;
-        R_DrawSpanPixel(dest, source, colormap, position); dest++; position+=step;
-        R_DrawSpanPixel(dest, source, colormap, position); dest++; position+=step;
-
-        R_DrawSpanPixel(dest, source, colormap, position); dest++; position+=step;
-        R_DrawSpanPixel(dest, source, colormap, position); dest++; position+=step;
-        R_DrawSpanPixel(dest, source, colormap, position); dest++; position+=step;
-        R_DrawSpanPixel(dest, source, colormap, position); dest++; position+=step;
+            R_DrawSpanPixel(dest, source, colormap, position, position + step, mask); dest++; position+=step*2;
+            R_DrawSpanPixel(dest, source, colormap, position, position + step, mask); dest++; position+=step*2;
+            R_DrawSpanPixel(dest, source, colormap, position, position + step, mask); dest++; position+=step*2;
+            R_DrawSpanPixel(dest, source, colormap, position, position + step, mask); dest++; position+=step*2;
+        } while(--l);
     }
 
-    unsigned int r = (count & 15);
+    const unsigned int r = (count & 7);
 
     switch(r)
     {
-        case 15:    R_DrawSpanPixel(dest, source, colormap, position); dest++; position+=step;
-        case 14:    R_DrawSpanPixel(dest, source, colormap, position); dest++; position+=step;
-        case 13:    R_DrawSpanPixel(dest, source, colormap, position); dest++; position+=step;
-        case 12:    R_DrawSpanPixel(dest, source, colormap, position); dest++; position+=step;
-        case 11:    R_DrawSpanPixel(dest, source, colormap, position); dest++; position+=step;
-        case 10:    R_DrawSpanPixel(dest, source, colormap, position); dest++; position+=step;
-        case 9:     R_DrawSpanPixel(dest, source, colormap, position); dest++; position+=step;
-        case 8:     R_DrawSpanPixel(dest, source, colormap, position); dest++; position+=step;
-        case 7:     R_DrawSpanPixel(dest, source, colormap, position); dest++; position+=step;
-        case 6:     R_DrawSpanPixel(dest, source, colormap, position); dest++; position+=step;
-        case 5:     R_DrawSpanPixel(dest, source, colormap, position); dest++; position+=step;
-        case 4:     R_DrawSpanPixel(dest, source, colormap, position); dest++; position+=step;
-        case 3:     R_DrawSpanPixel(dest, source, colormap, position); dest++; position+=step;
-        case 2:     R_DrawSpanPixel(dest, source, colormap, position); dest++; position+=step;
-        case 1:     R_DrawSpanPixel(dest, source, colormap, position);
+        case 7:     R_DrawSpanPixel(dest, source, colormap, position, position + step, mask); dest++; position+=step*2; [[fallthrough]];
+        case 6:     R_DrawSpanPixel(dest, source, colormap, position, position + step, mask); dest++; position+=step*2; [[fallthrough]];
+        case 5:     R_DrawSpanPixel(dest, source, colormap, position, position + step, mask); dest++; position+=step*2; [[fallthrough]];
+        case 4:     R_DrawSpanPixel(dest, source, colormap, position, position + step, mask); dest++; position+=step*2; [[fallthrough]];
+        case 3:     R_DrawSpanPixel(dest, source, colormap, position, position + step, mask); dest++; position+=step*2; [[fallthrough]];
+        case 2:     R_DrawSpanPixel(dest, source, colormap, position, position + step, mask); dest++; position+=step*2; [[fallthrough]];
+        case 1:     R_DrawSpanPixel(dest, source, colormap, position, position + step, mask);
     }
 }
 
-#pragma GCC pop_options
-
-static void R_MapPlane(unsigned int y, unsigned int x1, unsigned int x2, draw_span_vars_t *dsvars)
-{    
+static void __attribute__((flatten)) HOT_CODE R_MapPlane(unsigned int y, unsigned int x1, unsigned int x2, draw_span_vars_t *dsvars)
+{
     const fixed_t distance = FixedMul(planeheight, yslope[y]);
-    dsvars->step = ((FixedMul(distance,basexscale) << 10) & 0xffff0000) | ((FixedMul(distance,baseyscale) >> 6) & 0x0000ffff);
-
-    fixed_t length = FixedMul (distance, distscale[x1]);
-    angle_t angle = (viewangle + xtoviewangle[x1])>>ANGLETOFINESHIFT;
+    const fixed_t length = FixedMul (distance, distscale[x1]);
+    const angle_t angle = (viewangle + xtoviewangle[x1])>>ANGLETOFINESHIFT;
+    const unsigned int count = (x2 - x1);
 
     // killough 2/28/98: Add offsets
-    unsigned int xfrac =  viewx + FixedMul(finecosine[angle], length);
-    unsigned int yfrac = -viewy - FixedMul(finesine[angle],   length);
+    const unsigned int xfrac =  viewx + FixedMul(finecosine[angle], length);
+    const unsigned int yfrac = -viewy - FixedMul(finesine[angle],   length);
 
     dsvars->position = ((xfrac << 10) & 0xffff0000) | ((yfrac >> 6)  & 0x0000ffff);
 
-    R_DrawSpan(y, x1, x2, dsvars);
+    //UV steps are half-steps as we draw at full resolution. Shifts have been reduced/increased by 1
+    dsvars->step = ((FixedMul(distance,basexscale) << 9) & 0xffff0000) | ((FixedMul(distance,baseyscale) >> 7) & 0x0000ffff);
+
+    if (planezlight)
+    {
+        unsigned int index = (unsigned int)distance >> LIGHTZSHIFT;
+
+        if (index >= MAXLIGHTZ)
+            index = MAXLIGHTZ-1;
+
+        dsvars->colormap = vram_tail->lightColormaps[planezlight[index]];
+    }
+
+    R_DrawSpan(y, x1, count, dsvars);
 }
 
 //
 // R_MakeSpans
 //
+// Out of line: R_DoDrawPlane only calls it where a column changes,
+// and inlined it starves the column scan of registers.
+//
 
-static void R_MakeSpans(int x, unsigned int t1, unsigned int b1, unsigned int t2, unsigned int b2, draw_span_vars_t *dsvars)
+static void __attribute__((noinline)) R_MakeSpans(int x, unsigned int t1, unsigned int b1, unsigned int t2, unsigned int b2, draw_span_vars_t *dsvars)
 {
     for (; t1 < t2 && t1 <= b1; t1++)
         R_MapPlane(t1, spanstart[t1], x, dsvars);
@@ -1396,6 +1483,134 @@ static void R_MakeSpans(int x, unsigned int t1, unsigned int b1, unsigned int t2
 }
 
 
+
+//*******************************************
+// Flat cache.
+// Flats are read from VRAM if cached as this
+// avoids the ROM wait states on each texel.
+//*******************************************
+
+/* Changed for the JT5295 port: all the memory is the same here, so the copies are not made. */
+static const byte* R_GetFlat(int lump)
+{
+    return W_CacheLumpNum(lump);
+}
+
+#if 0
+static void R_AddFlatStat(int lump, unsigned int area)
+{
+    for(unsigned int i = 0; i < numFlatStats; i++)
+    {
+        if(flatStats[i].lump == lump)
+        {
+            flatStats[i].area += area;
+            return;
+        }
+    }
+
+    if(numFlatStats < MAX_FLAT_STATS)
+    {
+        flatStats[numFlatStats].lump = lump;
+        flatStats[numFlatStats].area = area;
+        numFlatStats++;
+    }
+}
+
+static void R_LoadFlat(unsigned int slot, int lump)
+{
+    if(W_LumpLength(lump) < FLAT_SIZE)
+        return;
+
+    //GbaWadUtil 4 byte aligns every lump.
+    BlockCopy(vram_tail->flatCache[slot], W_CacheLumpNum(lump), FLAT_SIZE);
+
+    flatCacheLump[slot] = lump;
+}
+
+//Copying a flat into VRAM costs roughly the same as the
+//ROM wait states saved drawing this many pixel pairs.
+#define FLAT_COPY_AREA 1536
+
+//Cache the (up to) two flats that covered the most screen area
+//this frame, ready for the next frame. Flats already cached get a
+//bonus so similar sized flats don't thrash the cache.
+static void R_UpdateFlatCache(void)
+{
+    int want[FLAT_CACHE_SLOTS];
+    unsigned int wantArea[FLAT_CACHE_SLOTS];
+
+    for(unsigned int s = 0; s < FLAT_CACHE_SLOTS; s++)
+    {
+        want[s] = -1;
+        wantArea[s] = FLAT_COPY_AREA; //Not worth caching below this.
+    }
+
+    for(unsigned int i = 0; i < numFlatStats; i++)
+    {
+        const int lump = flatStats[i].lump;
+        unsigned int area = flatStats[i].area;
+
+        for(unsigned int s = 0; s < FLAT_CACHE_SLOTS; s++)
+        {
+            if(flatCacheLump[s] == lump)
+                area += FLAT_COPY_AREA;
+        }
+
+        //Insert into the sorted wanted list.
+        for(unsigned int w = 0; w < FLAT_CACHE_SLOTS; w++)
+        {
+            if(area > wantArea[w])
+            {
+                for(unsigned int j = FLAT_CACHE_SLOTS-1; j > w; j--)
+                {
+                    want[j] = want[j-1];
+                    wantArea[j] = wantArea[j-1];
+                }
+
+                want[w] = lump;
+                wantArea[w] = area;
+                break;
+            }
+        }
+    }
+
+    numFlatStats = 0;
+
+    //Keep slots that already hold a wanted flat.
+    bool keep[FLAT_CACHE_SLOTS];
+
+    for(unsigned int s = 0; s < FLAT_CACHE_SLOTS; s++)
+    {
+        keep[s] = false;
+
+        for(unsigned int w = 0; w < FLAT_CACHE_SLOTS; w++)
+        {
+            if(want[w] != -1 && flatCacheLump[s] == want[w])
+            {
+                keep[s] = true;
+                want[w] = -1;
+            }
+        }
+    }
+
+    //Load the rest into the remaining slots.
+    for(unsigned int w = 0; w < FLAT_CACHE_SLOTS; w++)
+    {
+        if(want[w] == -1)
+            continue;
+
+        for(unsigned int s = 0; s < FLAT_CACHE_SLOTS; s++)
+        {
+            if(!keep[s])
+            {
+                R_LoadFlat(s, want[w]);
+                keep[s] = true;
+                break;
+            }
+        }
+    }
+}
+#endif
 
 // New function, by Lee Killough
 
@@ -1418,8 +1633,7 @@ static void R_DoDrawPlane(visplane_t *pl)
            * Because of this hack, sky is not affected by INVUL inverse mapping.
            * Until Boom fixed this. Compat option added in MBF. */
 
-            if (!(dcvars.colormap = fixedcolormap))
-                dcvars.colormap = fullcolormap;          // killough 3/20/98
+            dcvars.colormap = fixedcolormap ? objpal_spare->fixedColormap : vram_tail->lightColormaps[0];          // killough 3/20/98
 
             // proff 09/21/98: Changed for high-res
             dcvars.iscale = skyiscale;
@@ -1429,13 +1643,11 @@ static void R_DoDrawPlane(visplane_t *pl)
             // killough 10/98: Use sky scrolling offset
             for (x = pl->minx; (dcvars.x = x) <= pl->maxx; x++)
             {
-                if ((dcvars.yl = pl->top[x]) != -1 && dcvars.yl <= (dcvars.yh = pl->bottom[x])) // dropoff overflow
+                if ((dcvars.yl = pl->limits[x].top) != 0xff && dcvars.yl <= (dcvars.yh = pl->limits[x].bottom)) // dropoff overflow
                 {
                     int xc = ((viewangle + xtoviewangle[x]) >> ANGLETOSKYSHIFT);
 
-                    const column_t* column = R_GetColumn(tex, xc);
-
-                    dcvars.source = (const byte*)column + 3;
+                    dcvars.source = R_GetTextureColumn(tex, xc);
                     R_DrawColumn(&dcvars);
                 }
             }
@@ -1445,19 +1657,52 @@ static void R_DoDrawPlane(visplane_t *pl)
 
             draw_span_vars_t dsvars;
 
-            dsvars.source = W_CacheLumpNum(_g->firstflat + flattranslation[pl->picnum]);
-            dsvars.colormap = R_LoadColorMap(pl->lightlevel);
+            const int lump = _g->firstflat + flattranslation[pl->picnum];
+
+            dsvars.source = R_GetFlat(lump);
+            //Per span light from the distance (R_MapPlane), unless the colormap is fixed.
+            if (fixedcolormap)
+            {
+                dsvars.colormap = objpal_spare->fixedColormap;
+                planezlight = NULL;
+            }
+            else
+                planezlight = zlight[R_LightNum(pl->lightlevel)];
 
             planeheight = D_abs(pl->height-viewz);
 
             const int stop = pl->maxx + 1;
 
-            pl->top[pl->minx-1] = pl->top[stop] = 0xff; // dropoff overflow
+            //Empty column after the plane closes the spans still open.
+            pl->limits[stop].limits = 0x00ff; // dropoff overflow
+
+            unsigned int area = 0;
+            unsigned int height = 0; //Pixels per column in the current run, 0 if empty.
+            int runx = pl->minx;
+
+            unsigned int prev = 0x00ff; //Column before minx is empty.
 
             for (x = pl->minx ; x <= stop ; x++)
             {
-                R_MakeSpans(x,pl->top[x-1],pl->bottom[x-1], pl->top[x],pl->bottom[x], &dsvars);
+                const unsigned int cur = pl->limits[x].limits;
+
+                //Most columns repeat the previous one (including the empty
+                //gaps left by R_CheckPlane merging ranges): no span starts or ends.
+                if (cur == prev)
+                    continue;
+
+                const unsigned int top = cur & 0xff;
+                const unsigned int bottom = cur >> 8;
+
+                area += height * (x - runx);
+                height = (top != 0xff) ? (bottom - top) + 1 : 0;
+                runx = x;
+
+                R_MakeSpans(x, prev & 0xff, prev >> 8, top, bottom, &dsvars);
+
+                prev = cur;
             }
+
         }
     }
 }
@@ -1477,20 +1722,21 @@ static void R_DoDrawPlane(visplane_t *pl)
 // killough 5/2/98: reformatted, cleaned up
 // CPhipps - moved here from r_main.c
 
-static fixed_t R_ScaleFromGlobalAngle(angle_t visangle)
+static inline R_BSP_OPT fixed_t R_ScaleFromGlobalAngle(angle_t visangle)
 {
-  int     anglea = ANG90 + (visangle-viewangle);
-  int     angleb = ANG90 + (visangle-rw_normalangle);
+    const int anglea = ANG90 + (visangle - viewangle);
+    const int angleb = ANG90 + (visangle - rw_normalangle);
 
-  int     den = FixedMul(rw_distance, finesine[anglea>>ANGLETOFINESHIFT]);
+    const fixed_t den = FixedMul(rw_distance, finesine[anglea >> ANGLETOFINESHIFT]);
+    const fixed_t num = FixedMul(projectiony, finesine[angleb >> ANGLETOFINESHIFT]);
 
-// proff 11/06/98: Changed for high-res
-  fixed_t num = FixedMul(projectiony, finesine[angleb>>ANGLETOFINESHIFT]);
+    if (den <= (num >> 16))
+        return 64 * FRACUNIT;
 
-  return den > num>>16 ? (num = FixedDiv(num, den)) > 64*FRACUNIT ?
-    64*FRACUNIT : num < 256 ? 256 : num : 64*FRACUNIT;
+    const fixed_t scale = FixedDiv(num, den);
+
+    return clamp(256, scale, 64 * FRACUNIT);
 }
-
 
 //
 // R_NewVisSprite
@@ -1539,20 +1785,23 @@ static void R_ProjectSprite (mobj_t* thing, int lightlevel)
     if (D_abs(tx)>(tz<<2))
         return;
 
+    // Looping decorations are animated here, not by a thinker (ROM call).
+    const state_t* st = (thing->flags & MF_DRAWANIM) ? P_AnimatedState(thing) : thing->state;
+
     // decide which patch to use for sprite relative to player
-    const spritedef_t* sprdef = &_g->sprites[thing->sprite];
-    const spriteframe_t* sprframe = &sprdef->spriteframes[thing->frame & FF_FRAMEMASK];
+    const spritedef_t* sprdef = &_g->sprites[st->sprite];
+    const spriteframe_t* sprframe = &sprdef->spriteframes[st->frame & FF_FRAMEMASK];
 
     unsigned int rot = 0;
 
     if (sprframe->rotate)
     {
         // choose a different rotation based on player view
-        angle_t ang = R_PointToAngle(fx, fy);
+        angle_t ang = R_PointToAngle2(viewx, viewy, fx, fy);
         rot = (ang-thing->angle+(unsigned)(ANG45/2)*9)>>29;
     }
 
-    const boolean flip = (boolean)SPR_FLIPPED(sprframe, rot);
+    const bool flip = (bool)SPR_FLIPPED(sprframe, rot);
     const patch_t* patch = W_CacheLumpNum(sprframe->lump[rot] + _g->firstspritelump);
 
     /* calculate edges of the shape
@@ -1565,28 +1814,32 @@ static void R_ProjectSprite (mobj_t* thing, int lightlevel)
 
     const fixed_t xscale = FixedDiv(projection, tz);
 
-    fixed_t xl = (centerxfrac + FixedMul(tx,xscale));
+    const fixed_t xl = (centerxfrac + FixedMul(tx,xscale));
+
+    fixed_t sample1, sample2;
+    R_SpriteSamples(highDetail && !(thing->flags & MF_SHADOW), &sample1, &sample2);
 
     // off the side?
-    if(xl > (SCREENWIDTH << FRACBITS))
+    if(xl > ((SCREENWIDTH << FRACBITS) - (FRACUNIT - sample2)))
         return;
 
-    fixed_t xr = (centerxfrac + FixedMul(tx + (patch->width << FRACBITS),xscale)) - FRACUNIT;
+
+    const fixed_t xr = (centerxfrac + FixedMul(tx + (patch->width << FRACBITS),xscale));
 
     // off the side?
-    if(xr < 0)
+    if(xr <= sample1)
         return;
 
     //Too small.
-    if(xr <= (xl + (FRACUNIT >> 2)))
+    if(xr <= (xl + FRACUNIT + (FRACUNIT >> 2)))
         return;
 
-
-    const int x1 = (xl >> FRACBITS);
-    const int x2 = (xr >> FRACBITS);
+    // Columns with a sample within [xl, xr).
+    const int x1 = (xl - sample2 + FRACUNIT - 1) >> FRACBITS;
+    const int x2 = ((xr - sample1 + FRACUNIT - 1) >> FRACBITS) - 1;
 
     // store information in a vissprite
-    vissprite_t* vis = R_NewVisSprite ();
+    vissprite_t* vis = R_NewVisSprite();
 
     //No more vissprites.
     if(!vis)
@@ -1601,37 +1854,35 @@ static void R_ProjectSprite (mobj_t* thing, int lightlevel)
     vis->gy = fy;
     vis->gz = fz;
     vis->texturemid = (fz + (patch->topoffset << FRACBITS)) - viewz;
-    vis->x1 = x1 < 0 ? 0 : x1;
-    vis->x2 = x2 >= SCREENWIDTH ? SCREENWIDTH-1 : x2;
+    vis->x1 = max(x1, 0);
+    vis->x2 = min(x2, SCREENWIDTH-1);
 
-
-    //const fixed_t iscale = FixedDiv (FRACUNIT, xscale);
     const fixed_t iscale = FixedReciprocal(xscale);
+
+    // Texel under the first sample of the first drawn pixel.
+    const fixed_t frac = FixedMul((vis->x1 << FRACBITS) + sample1 - xl, iscale);
 
     if (flip)
     {
-        vis->startfrac = (patch->width<<FRACBITS)-1;
+        vis->startfrac = ((patch->width<<FRACBITS)-1) - frac;
         vis->xiscale = -iscale;
     }
     else
     {
-        vis->startfrac = 0;
+        vis->startfrac = frac;
         vis->xiscale = iscale;
     }
-
-    if (vis->x1 > x1)
-        vis->startfrac += vis->xiscale*(vis->x1-x1);
 
     // get light level
     if (thing->flags & MF_SHADOW)
         vis->colormap = NULL;             // shadow draw
     else if (fixedcolormap)
-        vis->colormap = fixedcolormap;      // fixed map
-    else if (thing->frame & FF_FULLBRIGHT)
-        vis->colormap = fullcolormap;     // full bright  // killough 3/20/98
+        vis->colormap = objpal_spare->fixedColormap;      // fixed map
+    else if (st->frame & FF_FULLBRIGHT)
+        vis->colormap = vram_tail->lightColormaps[0];     // full bright  // killough 3/20/98
     else
     {      // diminished light
-        vis->colormap = R_ColourMap(lightlevel);
+        vis->colormap = R_ScaleColormap(scalelight[R_LightNum(lightlevel)], vis->scale);
     }
 }
 
@@ -1640,9 +1891,8 @@ static void R_ProjectSprite (mobj_t* thing, int lightlevel)
 // During BSP traversal, this adds sprites by sector.
 //
 // killough 9/18/98: add lightlevel as parameter, fixing underwater lighting
-static void R_AddSprites(subsector_t* subsec, int lightlevel)
+static void R_AddSprites(sector_t* sec, int lightlevel)
 {
-  sector_t* sec=subsec->sector;
   mobj_t *thing;
 
   // BSP is traversed by subsector.
@@ -1670,7 +1920,7 @@ static void R_AddSprites(subsector_t* subsec, int lightlevel)
 
 // New function, by Lee Killough
 
-static visplane_t *new_visplane(unsigned hash)
+static R_BSP_OPT visplane_t *new_visplane(unsigned hash)
 {
     visplane_t *check = _g->freetail;
 
@@ -1688,34 +1938,29 @@ static visplane_t *new_visplane(unsigned hash)
     return check;
 }
 
-static visplane_t *R_FindPlane(fixed_t height, int picnum, int lightlevel)
+static R_BSP_OPT visplane_t *R_FindPlane(fixed_t height, int picnum, int lightlevel)
 {
-    visplane_t *check;
-    unsigned hash;                      // killough
-
     if (picnum == _g->skyflatnum)
         height = lightlevel = 0;         // killough 7/19/98: most skies map together
 
     // New visplane algorithm uses hash table -- killough
-    hash = visplane_hash(picnum,lightlevel,height);
+    const unsigned int hash = visplane_hash(picnum,lightlevel,height);
 
-    for (check=_g->visplanes[hash]; check; check=check->next)  // killough
-        if (height == check->height &&
-                picnum == check->picnum &&
-                lightlevel == check->lightlevel)
+    for (visplane_t* check=_g->visplanes[hash]; check; check=check->next)  // killough
+        if (height == check->height && picnum == check->picnum && lightlevel == check->lightlevel)
             return check;
 
-    check = new_visplane(hash);         // killough
+    visplane_t *check = new_visplane(hash);         // killough
 
     check->height = height;
     check->picnum = picnum;
     check->lightlevel = lightlevel;
     check->minx = SCREENWIDTH; // Was SCREENWIDTH -- killough 11/98
     check->maxx = -1;
-
-    BlockSet(check->top, UINT_MAX, sizeof(check->top));
-
     check->modified = false;
+
+    //Set top = 0xff, bottom = 0 for each column.
+    BlockSet(check->limits, 0x00ff00ff, sizeof(check->limits));
 
     return check;
 }
@@ -1725,9 +1970,9 @@ static visplane_t *R_FindPlane(fixed_t height, int picnum, int lightlevel)
  *
  * cph 2003/04/18 - create duplicate of existing visplane and set initial range
  */
-static visplane_t *R_DupPlane(const visplane_t *pl, int start, int stop)
+static R_BSP_OPT visplane_t *R_DupPlane(const visplane_t *pl, int start, int stop)
 {
-    unsigned hash = visplane_hash(pl->picnum, pl->lightlevel, pl->height);
+    const unsigned int hash = visplane_hash(pl->picnum, pl->lightlevel, pl->height);
     visplane_t *new_pl = new_visplane(hash);
 
     new_pl->height = pl->height;
@@ -1735,10 +1980,10 @@ static visplane_t *R_DupPlane(const visplane_t *pl, int start, int stop)
     new_pl->lightlevel = pl->lightlevel;
     new_pl->minx = start;
     new_pl->maxx = stop;
-
-    BlockSet(new_pl->top, UINT_MAX, sizeof(new_pl->top));
-
     new_pl->modified = false;
+
+    //Set top = 0xff, bottom = 0 for each column.
+    BlockSet(new_pl->limits, 0x00ff00ff, sizeof(new_pl->limits));
 
     return new_pl;
 }
@@ -1747,7 +1992,7 @@ static visplane_t *R_DupPlane(const visplane_t *pl, int start, int stop)
 //
 // R_CheckPlane
 //
-static visplane_t *R_CheckPlane(visplane_t *pl, int start, int stop)
+static R_BSP_OPT visplane_t *R_CheckPlane(visplane_t *pl, int start, int stop)
 {
     int intrl, intrh, unionl, unionh, x;
 
@@ -1761,178 +2006,21 @@ static visplane_t *R_CheckPlane(visplane_t *pl, int start, int stop)
     else
         unionh  = pl->maxx, intrh  = stop;
 
-    for (x=intrl ; x <= intrh && pl->top[x] == 0xff; x++) // dropoff overflow
+    for (x=intrl ; x <= intrh && pl->limits[x].top == 0xff; x++) // dropoff overflow
         ;
 
-    if (x > intrh) { /* Can use existing plane; extend range */
+    if (x > intrh)
+    {
         pl->minx = unionl; pl->maxx = unionh;
         return pl;
-    } else /* Cannot use existing plane; create a new one */
+    }
+    else
         return R_DupPlane(pl,start,stop);
 }
 
-static void R_DrawColumnInCache(const column_t* patch, byte* cache, int originy, int cacheheight)
+static void R_DrawSegTextureColumn(const texture_t* tex, int texcolumn, draw_column_vars_t* dcvars)
 {
-    while (patch->topdelta != 0xff)
-    {
-        const byte* source = (const byte *)patch + 3;
-        int count = patch->length;
-        int position = originy + patch->topdelta;
-
-        if (position < 0)
-        {
-            count += position;
-            position = 0;
-        }
-
-        if (position + count > cacheheight)
-            count = cacheheight - position;
-
-        if (count > 0)
-            ByteCopy(cache + position, source, count);
-
-        patch = (const column_t *)(  (const byte *)patch + patch->length + 4);
-    }
-}
-
-/*
- * Draw a column of pixels of the specified texture.
- * If the texture is simple (1 patch, full height) then just draw
- * straight from const patch_t*.
-*/
-
-#define CACHE_WAYS 4
-
-#define CACHE_MASK (CACHE_WAYS-1)
-#define CACHE_STRIDE (128 / CACHE_WAYS)
-#define CACHE_KEY_MASK (CACHE_STRIDE-1)
-
-#define CACHE_ENTRY(c, t) ((c << 16 | t))
-
-#define CACHE_HASH(c, t) (((c >> 1) ^ t) & CACHE_KEY_MASK)
-
-static unsigned int FindColumnCacheItem(unsigned int texture, unsigned int column)
-{
-    //static unsigned int looks, peeks;
-    //looks++;
-
-    unsigned int cx = CACHE_ENTRY(column, texture);
-
-    unsigned int key = CACHE_HASH(column, texture);
-
-    unsigned int* cc = (unsigned int*)&columnCacheEntries[key];
-
-    unsigned int i = key;
-
-    do
-    {
-        //peeks++;
-        unsigned int cy = *cc;
-
-        if((cy == cx) || (cy == 0))
-            return i;
-
-        cc+=CACHE_STRIDE;
-        i+=CACHE_STRIDE;
-
-    } while(i < 128);
-
-
-    //No space. Random eviction.
-    return ((M_Random() & CACHE_MASK) * CACHE_STRIDE) + key;
-}
-
-
-static const byte* R_ComposeColumn(const unsigned int texture, const texture_t* tex, int texcolumn, unsigned int iscale)
-{
-    //static int total, misses;
-    int colmask;
-
-    if(!highDetail)
-    {
-        colmask = 0xfffe;
-
-        if(tex->width > 8)
-        {
-            if(iscale > (4 << FRACBITS))
-                colmask = 0xfff0;
-            else if(iscale > (3 << FRACBITS))
-                colmask = 0xfff8;
-            else if (iscale > (2 << FRACBITS))
-                colmask = 0xfffc;
-        }
-    }
-    else
-        colmask = 0xffff;
-
-
-    const int xc = (texcolumn & colmask) & tex->widthmask;
-
-    unsigned int cachekey = FindColumnCacheItem(texture, xc);
-
-    byte* colcache = &columnCache[cachekey*128];
-    unsigned int cacheEntry = columnCacheEntries[cachekey];
-
-    //total++;
-
-    if(cacheEntry != CACHE_ENTRY(xc, texture))
-    {
-        //misses++;
-        byte tmpCache[128];
-
-
-        columnCacheEntries[cachekey] = CACHE_ENTRY(xc, texture);
-
-        unsigned int i = 0;
-        unsigned int patchcount = tex->patchcount;
-
-        do
-        {
-            const texpatch_t* patch = &tex->patches[i];
-
-            const patch_t* realpatch = patch->patch;
-
-            const int x1 = patch->originx;
-
-            if(xc < x1)
-                continue;
-
-            const int x2 = x1 + realpatch->width;
-
-            if(xc < x2)
-            {
-                const column_t* patchcol = (const column_t *)((const byte *)realpatch + realpatch->columnofs[xc-x1]);
-
-                R_DrawColumnInCache (patchcol,
-                                     tmpCache,
-                                     patch->originy,
-                                     tex->height);
-
-            }
-
-        } while(++i < patchcount);
-
-        //Block copy will drop low 2 bits of len.
-        BlockCopy(colcache, tmpCache, (tex->height + 3));
-    }
-
-    return colcache;
-}
-
-static void R_DrawSegTextureColumn(unsigned int texture, int texcolumn, draw_column_vars_t* dcvars)
-{
-    const texture_t* tex = R_GetOrLoadTexture(texture);
-
-    if(tex->overlapped == 0)
-    {
-        const column_t* column = R_GetColumn(tex, texcolumn);
-
-        dcvars->source = (const byte*)column + 3;
-    }
-    else
-    {
-        dcvars->source = R_ComposeColumn(texture, tex, texcolumn, dcvars->iscale);
-    }
+    dcvars->source = R_GetTextureColumn(tex, texcolumn);
 
     R_DrawColumn (dcvars);
 }
@@ -1947,180 +2035,249 @@ static void R_DrawSegTextureColumn(unsigned int texture, int texcolumn, draw_col
 #define HEIGHTBITS 12
 #define HEIGHTUNIT (1<<HEIGHTBITS)
 
-static void R_RenderSegLoop (int rw_x)
+enum
 {
-    draw_column_vars_t dcvars;
+    SEG_MARKC = 1,
+    SEG_MARKF = 2,
+    SEG_MID = 4,
+    SEG_TOP = 8,
+    SEG_BOTTOM = 16,
+    SEG_MASKED = 32
+};
+
+//Hides x from GCC's induction variable optimisation, so a store indexed by
+//x is addressed when it happens instead of by a pointer stepped (and
+//spilled) on every column.
+static inline __attribute__((always_inline)) int R_OpaqueIndex(int x)
+{
+#ifdef GBA
+    __asm__("" : "+r"(x));
+#endif
+    return x;
+}
+
+//Optimise me
+//Inlined into R_StoreWallRange, so it shares the BSP chain's level.
+static void R_BSP_OPT R_RenderSegLoop (int rw_x)
+{
     fixed_t  texturecolumn = 0;   // shut up compiler warning
+
+    draw_column_vars_t dcvars;
 
     R_SetDefaultDrawColumnVars(&dcvars);
 
-    dcvars.colormap = R_LoadColorMap(rw_lightlevel);
+    //Copy the per-seg state into locals so it isn't reloaded
+    //(and stepped values stored back) on every column.
+    const int stopx = rw_stopx;
 
-    for ( ; rw_x < rw_stopx ; rw_x++)
+    const bool textured = segtextured;
+
+    //Per column light from the scale, unless the colormap is fixed.
+    const byte* lights = NULL;
+
+    if (textured)
+    {
+        if (fixedcolormap)
+            dcvars.colormap = objpal_spare->fixedColormap;
+        else
+            lights = scalelight[R_SegLightNum(rw_lightlevel, curline)];
+    }
+
+    short* const fclip = oam_spare->floorclip;
+    short* const cclip = oam_spare->ceilingclip;
+    const angle_t* const xtoangle = xtoviewangle;
+
+    const bool markc = markceiling;
+    const bool markf = markfloor;
+
+    visplane_t* const cplane = ceilingplane;
+    visplane_t* const fplane = floorplane;
+
+    const angle_t centerangle = rw_centerangle;
+    const fixed_t offset = rw_offset;
+    const fixed_t distance = rw_distance;
+
+    fixed_t scale = rw_scale;
+    const fixed_t scalestep = rw_scalestep;
+
+    fixed_t tfrac = topfrac;
+    const fixed_t tstep = topstep;
+    fixed_t bfrac = bottomfrac;
+    const fixed_t bstep = bottomstep;
+
+    fixed_t phigh = pixhigh;
+    const fixed_t phighstep = pixhighstep;
+    fixed_t plow = pixlow;
+    const fixed_t plowstep = pixlowstep;
+
+    const unsigned int midtex = midtexture;
+    const unsigned int toptex = toptexture;
+    const unsigned int bottomtex = bottomtexture;
+
+    //The upper tier is the mid texture of a one sided line
+    //(which has no top or bottom), else the top texture.
+    const unsigned int uppertex = midtex ? midtex : toptex;
+    const fixed_t uppertexturemid = midtex ? rw_midtexturemid : rw_toptexturemid;
+    const fixed_t bottomtexturemid = rw_bottomtexturemid;
+
+    //Look textures up once per seg rather than per column.
+    const texture_t* const uppertex_t = uppertex ? R_GetOrLoadTexture(uppertex) : NULL;
+    const texture_t* const bottomtex_t = bottomtex ? R_GetOrLoadTexture(bottomtex) : NULL;
+
+    short* const maskedcol = maskedtexture ? maskedtexturecol : NULL;
+
+    //The per seg flags, as bits of one word.
+    const unsigned int flags = (markc ? SEG_MARKC : 0) | (markf ? SEG_MARKF : 0) |
+                               (midtex ? SEG_MID : 0) | (toptex ? SEG_TOP : 0) |
+                               (bottomtex ? SEG_BOTTOM : 0) | (maskedcol ? SEG_MASKED : 0);
+
+    //The loop always runs at least once (rw_stopx = stop + 1, stop >= start).
+    if(markc)
+        cplane->modified = true;
+
+    if(markf)
+        fplane->modified = true;
+
+    for ( ; rw_x < stopx ; rw_x++)
     {
         // mark floor / ceiling areas
 
-        int yh = bottomfrac>>HEIGHTBITS;
-        int yl = (topfrac+HEIGHTUNIT-1)>>HEIGHTBITS;
+        int yh = bfrac>>HEIGHTBITS;
+        int yl = (tfrac+HEIGHTUNIT-1)>>HEIGHTBITS;
 
-        int cc_rwx = ceilingclip[rw_x];
-        int fc_rwx = floorclip[rw_x];
+        int cc_rwx = cclip[rw_x];
+        int fc_rwx = fclip[rw_x];
 
-        // no space above wall?
-        int bottom,top = cc_rwx+1;
+        if (yl <= cc_rwx)
+          yl = cc_rwx + 1;
 
-        if (yl < top)
-            yl = top;
-
-        if (markceiling)
+        if (flags & SEG_MARKC)
         {
-            bottom = yl-1;
+            int bottom = min(yl, fc_rwx) - 1;
 
-            if (bottom >= fc_rwx)
-                bottom = fc_rwx-1;
+            int top = cc_rwx+1;
 
             if (top <= bottom)
-            {
-                ceilingplane->top[rw_x] = top;
-                ceilingplane->bottom[rw_x] = bottom;
-                ceilingplane->modified = true;
-            }
-            // SoM: this should be set here
+                cplane->limits[R_OpaqueIndex(rw_x)].limits = ((top) | (bottom << 8));
+
             cc_rwx = bottom;
         }
 
-        bottom = fc_rwx-1;
-        if (yh > bottom)
-            yh = bottom;
+        if (yh >= fc_rwx)
+            yh = fc_rwx - 1;
 
-        if (markfloor)
+        if (flags & SEG_MARKF)
         {
+            int top = max(yh, cc_rwx) + 1;
 
-            top  = yh < cc_rwx ? cc_rwx : yh;
+            if (top <= fc_rwx-1)
+                fplane->limits[R_OpaqueIndex(rw_x)].limits = ((top) | ((fc_rwx-1) << 8));
 
-            if (++top <= bottom)
-            {
-                floorplane->top[rw_x] = top;
-                floorplane->bottom[rw_x] = bottom;
-                floorplane->modified = true;
-            }
-            // SoM: This should be set here to prevent overdraw
             fc_rwx = top;
         }
 
-        // texturecolumn and lighting are independent of wall tiers
-        if (segtextured)
+        // The upper tier (top or mid texture) covers yl..uppermid and the
+        // bottom tier lowermid..yh. A tier with no rows draws nothing.
+        int uppermid, lowermid;
+
+        if (flags & SEG_MID)
         {
-            // calculate texture offset
-            angle_t angle =(rw_centerangle+xtoviewangle[rw_x])>>ANGLETOFINESHIFT;
-
-            texturecolumn = rw_offset-FixedMul(finetangent[angle],rw_distance);
-
-            texturecolumn >>= FRACBITS;
-
-            dcvars.x = rw_x;
-
-            dcvars.iscale = FixedReciprocal((unsigned)rw_scale);
-        }
-
-        // draw the wall tiers
-        if (midtexture)
-        {
-
-            dcvars.yl = yl;     // single sided line
-            dcvars.yh = yh;
-            dcvars.texturemid = rw_midtexturemid;
-            //
-
-            R_DrawSegTextureColumn(midtexture, texturecolumn, &dcvars);
+            uppermid = yh;
+            lowermid = yh + 1;
 
             cc_rwx = viewheight;
             fc_rwx = -1;
         }
         else
         {
+            uppermid = yl - 1;
 
-            // two sided line
-            if (toptexture)
+            if (flags & SEG_TOP)
             {
                 // top wall
-                int mid = pixhigh>>HEIGHTBITS;
-                pixhigh += pixhighstep;
+                uppermid = max(min((phigh >> HEIGHTBITS), fc_rwx - 1), yl - 1);
+                phigh += phighstep;
 
-                if (mid >= fc_rwx)
-                    mid = fc_rwx-1;
-
-                if (mid >= yl)
-                {
-                    dcvars.yl = yl;
-                    dcvars.yh = mid;
-                    dcvars.texturemid = rw_toptexturemid;
-
-                    R_DrawSegTextureColumn(toptexture, texturecolumn, &dcvars);
-
-                    cc_rwx = mid;
-                }
-                else
-                    cc_rwx = yl-1;
+                cc_rwx = uppermid;
             }
-            else  // no top wall
+            else if (flags & SEG_MARKC)
+                cc_rwx = yl - 1;
+
+            lowermid = yh + 1;
+
+            if (flags & SEG_BOTTOM)
             {
+                // bottom wall
+                lowermid = min(max(((plow + HEIGHTUNIT - 1) >> HEIGHTBITS), cc_rwx + 1), yh + 1);
+                plow += plowstep;
 
-                if (markceiling)
-                    cc_rwx = yl-1;
+                fc_rwx = lowermid;
             }
-
-            if (bottomtexture)          // bottom wall
-            {
-                int mid = (pixlow+HEIGHTUNIT-1)>>HEIGHTBITS;
-                pixlow += pixlowstep;
-
-                // no space above wall?
-                if (mid <= cc_rwx)
-                    mid = cc_rwx+1;
-
-                if (mid <= yh)
-                {
-                    dcvars.yl = mid;
-                    dcvars.yh = yh;
-                    dcvars.texturemid = rw_bottomtexturemid;
-
-                    R_DrawSegTextureColumn(bottomtexture, texturecolumn, &dcvars);
-
-                    fc_rwx = mid;
-                }
-                else
-                    fc_rwx = yh+1;
-            }
-            else        // no bottom wall
-            {
-                if (markfloor)
-                    fc_rwx = yh+1;
-            }
+            else if (flags & SEG_MARKF)
+                fc_rwx = yh + 1;
 
             // cph - if we completely blocked further sight through this column,
             // add this info to the solid columns array for r_bsp.c
-            if ((markceiling || markfloor) && (fc_rwx <= cc_rwx + 1))
+            if ((flags & (SEG_MARKC | SEG_MARKF)) && (fc_rwx <= cc_rwx + 1))
             {
                 solidcol[rw_x] = 1;
                 didsolidcol = 1;
             }
-
-            // save texturecol for backdrawing of masked mid texture
-            if (maskedtexture)
-                maskedtexturecol[rw_x] = texturecolumn;
         }
 
-        rw_scale += rw_scalestep;
-        topfrac += topstep;
-        bottomfrac += bottomstep;
+        const bool drawupper = (uppermid >= yl);
+        const bool drawlower = (lowermid <= yh);
 
-        floorclip[rw_x] = fc_rwx;
-        ceilingclip[rw_x] = cc_rwx;
+        // The texture column is needed by the tiers that draw and to back
+        // draw a masked mid texture; scale and light only by the tiers.
+        // Many textured columns draw neither tier (hidden behind nearer walls).
+        if (drawupper || drawlower || (flags & SEG_MASKED))
+        {
+            angle_t angle =(centerangle+xtoangle[rw_x])>>ANGLETOFINESHIFT;
+
+            texturecolumn = (offset-FixedMul(finetangent[angle],distance)) >> FRACBITS;
+
+            // save texturecol for backdrawing of masked mid texture
+            if (flags & SEG_MASKED)
+                maskedcol[R_OpaqueIndex(rw_x)] = texturecolumn;
+
+            if (drawupper || drawlower)
+            {
+                dcvars.x = rw_x;
+
+                dcvars.iscale = FixedReciprocalInline((unsigned)scale);
+
+                if (lights)
+                    dcvars.colormap = R_ScaleColormap(lights, scale);
+
+                if (drawupper)
+                {
+                    dcvars.yl = yl;
+                    dcvars.yh = uppermid;
+                    dcvars.texturemid = uppertexturemid;
+                    R_DrawSegTextureColumn(uppertex_t, texturecolumn, &dcvars);
+                }
+
+                if (drawlower)
+                {
+                    dcvars.yl = lowermid;
+                    dcvars.yh = yh;
+                    dcvars.texturemid = bottomtexturemid;
+                    R_DrawSegTextureColumn(bottomtex_t, texturecolumn, &dcvars);
+                }
+            }
+        }
+
+        scale += scalestep;
+        tfrac += tstep;
+        bfrac += bstep;
+
+        fclip[rw_x] = fc_rwx;
+        cclip[rw_x] = cc_rwx;
     }
 }
 
-static boolean R_CheckOpenings(const int start)
+static R_BSP_OPT bool R_CheckOpenings(const int start)
 {
     int pos = _g->lastopening - _g->openings;
     int need = (rw_stopx - start)*4 + pos;
@@ -2133,12 +2290,23 @@ static boolean R_CheckOpenings(const int start)
     return need <= MAXOPENINGS;
 }
 
+//Exactly a / n (truncated, like FixedDiv(a, n << FRACBITS)) for
+//|a| < 2^22 and 1 <= n < 128, without a 64 bit divide.
+//With m = ceil(2^32 / n), m * n = 2^32 + e where 0 <= e < n, so
+//(|a| * m) >> 32 = floor(|a| / n + |a| * e / (n * 2^32)), and the
+//extra term is < 1/n because |a| * e < 2^22 * 2^7 < 2^32.
+static inline int R_DivSmall(const int a, const unsigned int n)
+{
+    return a / (int)n; /* Changed for the JT5295 port: it divides in some 16 cycles, and has no 64-bit product. */
+}
+
 //
 // R_StoreWallRange
 // A wall segment will be drawn
 //  between start and stop pixels (inclusive).
 //
-static void R_StoreWallRange(const int start, const int stop)
+
+static R_BSP_OPT void R_StoreWallRange(const int start, const int stop)
 {
     fixed_t hyp;
     angle_t offsetangle;
@@ -2152,25 +2320,26 @@ static void R_StoreWallRange(const int start, const int stop)
         return;
     }
 
-
     linedata_t* linedata = &_g->linedata[curline->linenum];
 
     // mark the segment as visible for auto map
-    linedata->r_flags |= ML_MAPPED;
+    linedata->r_mapped = 1;
 
-    sidedef = &_g->sides[curline->sidenum];
+    sidedef = SIDE(curline->sidenum);
     linedef = &_g->lines[curline->linenum];
 
     // calculate rw_distance for scale calculation
-    rw_normalangle = curline->angle + ANG90;
+    rw_normalangle = ((angle_t)curline->angle << 16) + ANG90;
 
     offsetangle = rw_normalangle-rw_angle1;
 
     if (D_abs(offsetangle) > ANG90)
         offsetangle = ANG90;
 
-    hyp = (viewx==curline->v1.x && viewy==curline->v1.y)?
-                0 : R_PointToDist (curline->v1.x, curline->v1.y);
+    const fixed_t v1x = (fixed_t)curline->v1.x << FRACBITS;
+    const fixed_t v1y = (fixed_t)curline->v1.y << FRACBITS;
+
+    hyp = (viewx==v1x && viewy==v1y)? 0 : R_PointToDist (v1x, v1y);
 
     rw_distance = FixedMul(hyp, finecosine[offsetangle>>ANGLETOFINESHIFT]);
 
@@ -2189,7 +2358,10 @@ static void R_StoreWallRange(const int start, const int stop)
     if (stop > start)
     {
         ds_p->scale2 = R_ScaleFromGlobalAngle (viewangle + xtoviewangle[stop]);
-        ds_p->scalestep = rw_scalestep = IDiv32(ds_p->scale2-rw_scale, stop-start);
+
+        //Same as FixedDiv(scale2 - scale1, (stop - start) << FRACBITS).
+        //Scales are clamped to [256, 64 * FRACUNIT], so |a| < 2^22.
+        ds_p->scalestep = rw_scalestep = R_DivSmall(ds_p->scale2-rw_scale, stop-start);
     }
     else
         ds_p->scale2 = ds_p->scale1;
@@ -2222,8 +2394,8 @@ static void R_StoreWallRange(const int start, const int stop)
         rw_midtexturemid += FixedMod( (sidedef->rowoffset << FRACBITS), textureheight[midtexture]);
 
         ds_p->silhouette = SIL_BOTH;
-        ds_p->sprtopclip = screenheightarray;
-        ds_p->sprbottomclip = negonearray;
+        ds_p->sprtopclip = oam_spare->screenheightarray;
+        ds_p->sprbottomclip = oam_spare->negonearray;
         ds_p->bsilheight = INT_MAX;
         ds_p->tsilheight = INT_MIN;
     }
@@ -2243,9 +2415,9 @@ static void R_StoreWallRange(const int start, const int stop)
             // from being displayed on the automap.
 
             ds_p->silhouette = SIL_BOTH;
-            ds_p->sprbottomclip = negonearray;
+            ds_p->sprbottomclip = oam_spare->negonearray;
             ds_p->bsilheight = INT_MAX;
-            ds_p->sprtopclip = screenheightarray;
+            ds_p->sprtopclip = oam_spare->screenheightarray;
             ds_p->tsilheight = INT_MIN;
 
         }
@@ -2329,7 +2501,7 @@ static void R_StoreWallRange(const int start, const int stop)
     {
         rw_offset = FixedMul (hyp, -finesine[offsetangle >>ANGLETOFINESHIFT]);
 
-        rw_offset += (sidedef->textureoffset << FRACBITS) + curline->offset;
+        rw_offset += (sidedef->textureoffset + curline->offset) << FRACBITS;
 
         rw_centerangle = ANG90 + viewangle - rw_normalangle;
 
@@ -2418,14 +2590,16 @@ static void R_StoreWallRange(const int start, const int stop)
     // save sprite clipping info
     if ((ds_p->silhouette & SIL_TOP || maskedtexture) && !ds_p->sprtopclip)
     {
-        ByteCopy((byte*)_g->lastopening, (const byte*)(ceilingclip+start), sizeof(short)*(rw_stopx-start));
+        //Clip values are shorts (and OAM needs 16 or 32 bit access).
+        BlockCopy16(_g->lastopening, oam_spare->ceilingclip+start, sizeof(short)*(rw_stopx-start));
         ds_p->sprtopclip = _g->lastopening - start;
         _g->lastopening += rw_stopx - start;
     }
 
     if ((ds_p->silhouette & SIL_BOTTOM || maskedtexture) && !ds_p->sprbottomclip)
     {
-        ByteCopy((byte*)_g->lastopening, (const byte*)(floorclip+start), sizeof(short)*(rw_stopx-start));
+        //Clip values are shorts (and OAM needs 16 or 32 bit access).
+        BlockCopy16(_g->lastopening, oam_spare->floorclip+start, sizeof(short)*(rw_stopx-start));
         ds_p->sprbottomclip = _g->lastopening - start;
         _g->lastopening += rw_stopx - start;
     }
@@ -2452,13 +2626,13 @@ static void R_StoreWallRange(const int start, const int stop)
 // cph - converted to R_RecalcLineFlags. This recalculates all the flags for
 // a line, including closure and texture tiling.
 
-static void R_RecalcLineFlags(void)
+static R_BSP_OPT void R_RecalcLineFlags(void)
 {
-    linedata_t* linedata = &_g->linedata[linedef->lineno];
+    linedata_t* linedata = &_g->linedata[curline->linenum];
 
-    const side_t* side = &_g->sides[curline->sidenum];
+    const side_t* side = SIDE(curline->sidenum);
 
-    linedata->r_validcount = (_g->gametic & 0xffff);
+    linedata->r_validcount = (_g->gametic & RF_VALIDMASK);
 
     /* First decide if the line is closed, normal, or invisible */
     if (!(linedef->flags & ML_TWOSIDED)
@@ -2480,7 +2654,7 @@ static void R_RecalcLineFlags(void)
                     frontsector->ceilingpic!=_g->skyflatnum)
                 )
             )
-        linedata->r_flags = (RF_CLOSED | (linedata->r_flags & ML_MAPPED));
+        linedata->r_flags = RF_CLOSED;
     else
     {
         // Reject empty lines used for triggers
@@ -2496,9 +2670,9 @@ static void R_RecalcLineFlags(void)
                 || backsector->floorpic != frontsector->floorpic
                 || backsector->lightlevel != frontsector->lightlevel)
         {
-            linedata->r_flags = (linedata->r_flags & ML_MAPPED); return;
+            linedata->r_flags = 0; return;
         } else
-            linedata->r_flags = (RF_IGNORE | (linedata->r_flags & ML_MAPPED));
+            linedata->r_flags = RF_IGNORE;
     }
 }
 
@@ -2510,7 +2684,7 @@ static void R_RecalcLineFlags(void)
 // Replaces the old R_Clip*WallSegment functions. It draws bits of walls in those
 // columns which aren't solid, and updates the solidcol[] array appropriately
 
-static void R_ClipWallSegment(int first, int last, boolean solid)
+static R_BSP_OPT void R_ClipWallSegment(int first, int last, bool solid)
 {
     byte *p;
     while (first < last)
@@ -2553,22 +2727,28 @@ static void R_ClipWallSegment(int first, int last, boolean solid)
 // and adds any visible pieces to the line list.
 //
 
-static void R_AddLine (const seg_t *line)
+static R_BSP_OPT void R_AddLine (const seg_t *line)
 {
-    int      x1;
-    int      x2;
-    angle_t  angle1;
-    angle_t  angle2;
-    angle_t  span;
-    angle_t  tspan;
+    const fixed_t v1x = (fixed_t)line->v1.x << FRACBITS;
+    const fixed_t v1y = (fixed_t)line->v1.y << FRACBITS;
 
-    curline = line;
+    // Backface culling before the angle calculations: skip the seg if the
+    // view is behind it (cross product of v1->v2 and v1->view > 0).
+    // Edge-on segs (cross product 0) are left to the span test below.
+    /* Changed for the JT5295 port: no 64-bit products. The two halves of each distance apart; enough for distances and segs below 2^14 units. */
+    {
+        const int dy = viewy - v1y, dx = viewx - v1x, lx = line->v2.x - line->v1.x, ly = line->v2.y - line->v1.y;
+        const int low = (dy & 0xffff) * lx - (dx & 0xffff) * ly;
+        const int high = (dy >> 16) * lx - (dx >> 16) * ly + (low >> 16);
+        if (high > 0 || (high == 0 && (low & 0xffff)))
+            return;
+    }
 
-    angle1 = R_PointToAngle (line->v1.x, line->v1.y);
-    angle2 = R_PointToAngle (line->v2.x, line->v2.y);
+    angle_t angle1 = R_PointToAngle2(viewx, viewy, v1x, v1y);
+    angle_t angle2 = R_PointToAngle2(viewx, viewy, (fixed_t)line->v2.x << FRACBITS, (fixed_t)line->v2.y << FRACBITS);
 
     // Clip to view edges.
-    span = angle1 - angle2;
+    const angle_t span = angle1 - angle2;
 
     // Back side, i.e. backface culling
     if (span >= ANG180)
@@ -2579,7 +2759,7 @@ static void R_AddLine (const seg_t *line)
     angle1 -= viewangle;
     angle2 -= viewangle;
 
-    tspan = angle1 + clipangle;
+    angle_t tspan = angle1 + clipangle;
     if (tspan > 2*clipangle)
     {
         tspan -= 2*clipangle;
@@ -2609,8 +2789,8 @@ static void R_AddLine (const seg_t *line)
     angle2 = (angle2+ANG90)>>ANGLETOFINESHIFT;
 
     // killough 1/31/98: Here is where "slime trails" can SOMETIMES occur:
-    x1 = viewangletox[angle1];
-    x2 = viewangletox[angle2];
+    const int x1 = viewangletox[angle1];
+    const int x2 = viewangletox[angle2];
 
     // Does not cross a pixel?
     if (x1 >= x2)       // killough 1/31/98 -- change == to >= for robustness
@@ -2618,19 +2798,17 @@ static void R_AddLine (const seg_t *line)
 
     backsector = SG_BACKSECTOR(line);
 
-    /* cph - roll up linedef properties in flags */
+    curline = line;
     linedef = &_g->lines[curline->linenum];
-    linedata_t* linedata = &_g->linedata[linedef->lineno];
+    linedata_t* linedata = &_g->linedata[curline->linenum];
 
-    if (linedata->r_validcount != (_g->gametic & 0xffff))
+    if (linedata->r_validcount != (_g->gametic & RF_VALIDMASK))
         R_RecalcLineFlags();
 
     if (linedata->r_flags & RF_IGNORE)
-    {
         return;
-    }
-    else
-        R_ClipWallSegment (x1, x2, linedata->r_flags & RF_CLOSED);
+
+    R_ClipWallSegment (x1, x2, linedata->r_flags & RF_CLOSED);
 }
 
 //
@@ -2641,14 +2819,14 @@ static void R_AddLine (const seg_t *line)
 //
 // killough 1/31/98 -- made static, polished
 
-static void R_Subsector(int num)
+static R_BSP_OPT void R_Subsector(int num)
 {
     int         count;
     const seg_t       *line;
-    subsector_t *sub;
+    const subsector_t *sub;
 
     sub = &_g->subsectors[num];
-    frontsector = sub->sector;
+    frontsector = SS_SECTOR(sub);
     count = sub->numlines;
     line = &_g->segs[sub->firstline];
 
@@ -2677,12 +2855,12 @@ static void R_Subsector(int num)
         ceilingplane = NULL;
     }
 
-    R_AddSprites(sub, frontsector->lightlevel);
+    R_AddSprites(frontsector, frontsector->lightlevel);
     while (count--)
     {
         R_AddLine (line);
         line++;
-        curline = NULL; /* cph 2001/11/18 - must clear curline now we're done with it, so R_ColourMap doesn't try using it for other things */
+        curline = NULL; /* cph 2001/11/18 - must clear curline now we're done with it, */
     }
 }
 
@@ -2709,7 +2887,7 @@ static const byte checkcoord[12][4] = // killough -- static const
 };
 
 // killough 1/28/98: static // CPhipps - const parameter, reformatted
-static boolean R_CheckBBox(const short *bspcoord)
+static R_BSP_OPT bool R_CheckBBox(const short *bspcoord)
 {
     angle_t angle1, angle2;
 
@@ -2726,8 +2904,8 @@ static boolean R_CheckBBox(const short *bspcoord)
             return true;
 
         check = checkcoord[boxpos];
-        angle1 = R_PointToAngle (((fixed_t)bspcoord[check[0]]<<FRACBITS), ((fixed_t)bspcoord[check[1]]<<FRACBITS)) - viewangle;
-        angle2 = R_PointToAngle (((fixed_t)bspcoord[check[2]]<<FRACBITS), ((fixed_t)bspcoord[check[3]]<<FRACBITS)) - viewangle;
+        angle1 = R_PointToAngle2(viewx, viewy, ((fixed_t)bspcoord[check[0]]<<FRACBITS), ((fixed_t)bspcoord[check[1]]<<FRACBITS)) - viewangle;
+        angle2 = R_PointToAngle2(viewx, viewy, ((fixed_t)bspcoord[check[2]]<<FRACBITS), ((fixed_t)bspcoord[check[3]]<<FRACBITS)) - viewangle;
     }
 
     // cph - replaced old code, which was unclear and badly commented
@@ -2776,7 +2954,7 @@ static boolean R_CheckBBox(const short *bspcoord)
 
 
 
-static boolean R_RenderBspSubsector(int bspnum)
+static R_BSP_OPT bool R_RenderBspSubsector(int bspnum)
 {
     // Found a subsector?
     if (bspnum & NF_SUBSECTOR)
@@ -2800,11 +2978,15 @@ static boolean R_RenderBspSubsector(int bspnum)
 //Non recursive version.
 //constant stack space used and easier to
 //performance profile.
-#define MAX_BSP_DEPTH 128
+#define MAX_BSP_DEPTH 64
 
-static void R_RenderBSPNode(int bspnum)
+//Each entry is (node << 1) | side. Only nodes are pushed and
+//node numbers are < NF_SUBSECTOR, so this fits in 16 bits.
+#define BSP_PUSH(n, s) (stack[sp++] = (unsigned short)(((n) << 1) | (s)))
+
+static R_BSP_OPT void R_RenderBSPNode(int bspnum)
 {
-    int stack[MAX_BSP_DEPTH];
+    unsigned short stack[MAX_BSP_DEPTH];
     int sp = 0;
 
     const mapnode_t* bsp;
@@ -2821,8 +3003,7 @@ static void R_RenderBSPNode(int bspnum)
             bsp = &nodes[bspnum];
             side = R_PointOnSide (viewx, viewy, bsp);
 
-            stack[sp++] = bspnum;
-            stack[sp++] = side;
+            BSP_PUSH(bspnum, side);
 
             bspnum = bsp->children[side];
         }
@@ -2834,8 +3015,9 @@ static void R_RenderBSPNode(int bspnum)
         }
 
         //Back sides.
-        side = stack[--sp];
-        bspnum = stack[--sp];
+        --sp;
+        side = stack[sp] & 1;
+        bspnum = stack[sp] >> 1;
         bsp = &nodes[bspnum];
 
         // Possibly divide back space.
@@ -2850,8 +3032,9 @@ static void R_RenderBSPNode(int bspnum)
             }
 
             //Back side next.
-            side = stack[--sp];
-            bspnum = stack[--sp];
+            --sp;
+            side = stack[sp] & 1;
+            bspnum = stack[sp] >> 1;
 
             bsp = &nodes[bspnum];
         }
@@ -2859,6 +3042,8 @@ static void R_RenderBSPNode(int bspnum)
         bspnum = bsp->children[side^1];
     }
 }
+
+#undef BSP_PUSH
 
 
 static void R_ClearDrawSegs(void)
@@ -2900,6 +3085,7 @@ static void R_DrawPlanes (void)
             pl = pl->next;
         }
     }
+
 }
 
 //
@@ -2912,8 +3098,12 @@ static void R_ClearPlanes(void)
     int i;
 
     // opening / clipping determination
-    for (i=0 ; i<SCREENWIDTH ; i++)
-        floorclip[i] = viewheight, ceilingclip[i] = -1;
+    // 32 bit DMA fill with the short value in both halves of the word.
+    static_assert(offsetof(oam_spare_t, floorclip) % 4 == 0 && offsetof(oam_spare_t, ceilingclip) % 4 == 0, "clip arrays must be word aligned for BlockSet");
+    static_assert(sizeof(oam_spare->floorclip) % 4 == 0 && sizeof(oam_spare->ceilingclip) % 4 == 0, "clip arrays must be whole words for BlockSet");
+
+    BlockSet(oam_spare->floorclip, ((unsigned int)viewheight << 16) | (unsigned int)viewheight, sizeof(oam_spare->floorclip));
+    BlockSet(oam_spare->ceilingclip, 0xffffffff, sizeof(oam_spare->ceilingclip));
 
 
     for (i=0;i<MAXVISPLANES;i++)    // new code -- killough
@@ -2932,6 +3122,14 @@ static void R_ClearPlanes(void)
 void R_RenderPlayerView (player_t* player)
 {
     R_SetupFrame (player);
+
+    //A powerup colormap stays the same for many frames, so copy it to
+    //the OBJ palette only when it changes.
+    if (fixedcolormap && fixedcolormap != objpalFixedSrc)
+    {
+        BlockCopy(objpal_spare->fixedColormap, fixedcolormap, sizeof(objpal_spare->fixedColormap));
+        objpalFixedSrc = fixedcolormap;
+    }
 
     // Clear buffers.
     R_ClearClipSegs ();
@@ -3005,8 +3203,7 @@ static int P_DivlineSide(fixed_t x, fixed_t y, const divline_t *node)
   fixed_t left, right;
   return
     !node->dx ? x == node->x ? 2 : x <= node->x ? node->dy > 0 : node->dy < 0 :
-    /* Changed for the JT5295 port: x and not y is what Doom 1.9 compares here. An error, but its demos need it. */
-    !node->dy ? x == node->y ? 2 : y <= node->y ? node->dx < 0 : node->dx > 0 :
+    !node->dy ? (y) == node->y ? 2 : y <= node->y ? node->dx < 0 : node->dx > 0 :
     (right = ((y - node->y) >> FRACBITS) * (node->dx >> FRACBITS)) <
     (left  = ((x - node->x) >> FRACBITS) * (node->dy >> FRACBITS)) ? 0 :
     right == left ? 2 : 1;
@@ -3019,7 +3216,7 @@ static int P_DivlineSide(fixed_t x, fixed_t y, const divline_t *node)
 //
 // killough 4/19/98: made static and cleaned up
 
-static boolean P_CrossSubsector(int num)
+static bool P_CrossSubsector(int num)
 {
     const seg_t *seg = _g->segs + _g->subsectors[num].firstline;
     int count;
@@ -3039,42 +3236,58 @@ static boolean P_CrossSubsector(int num)
 
         _g->linedata[linenum].validcount = _g->validcount;
 
-        /* Changed for the JT5295 port: the tests of Doom 1.9, in its order. PrBoom first rejects by bounding box, which does not always
-         * give the same answer. */
-
-        // Forget this line if it doesn't cross the line of sight
-        const vertex_t *v1 = &line->v1;
-        const vertex_t *v2 = &line->v2;
-
-        if (P_DivlineSide(v1->x, v1->y, &_g->los.strace) == P_DivlineSide(v2->x, v2->y, &_g->los.strace))
+        if (MAPTOFIXED(line->bbox[BOXLEFT]) > _g->los.bbox[BOXRIGHT ] ||
+                MAPTOFIXED(line->bbox[BOXRIGHT]) < _g->los.bbox[BOXLEFT  ] ||
+                MAPTOFIXED(line->bbox[BOXBOTTOM]) > _g->los.bbox[BOXTOP   ] ||
+                MAPTOFIXED(line->bbox[BOXTOP])    < _g->los.bbox[BOXBOTTOM])
             continue;
 
-        divl.dx = v2->x - (divl.x = v1->x);
-        divl.dy = v2->y - (divl.y = v1->y);
+        // cph - do what we can before forced to check intersection
+        if (line->flags & ML_TWOSIDED)
+        {
+
+            // no wall to block sight with?
+            front = SG_FRONTSECTOR(seg);
+            back = SG_BACKSECTOR(seg);
+
+            if (front->floorheight == back->floorheight && front->ceilingheight == back->ceilingheight)
+                continue;
+
+            // possible occluder
+            // because of ceiling height differences
+            opentop = front->ceilingheight < back->ceilingheight ?
+                        front->ceilingheight : back->ceilingheight ;
+
+            // because of floor height differences
+            openbottom = front->floorheight > back->floorheight ?
+                        front->floorheight : back->floorheight ;
+
+            // cph - reject if does not intrude in the z-space of the possible LOS
+            if ((opentop >= _g->los.maxz) && (openbottom <= _g->los.minz))
+                continue;
+        }
+
+        // Forget this line if it doesn't cross the line of sight
+        const fixed_t v1x = MAPTOFIXED(line->v1.x);
+        const fixed_t v1y = MAPTOFIXED(line->v1.y);
+        const fixed_t v2x = MAPTOFIXED(line->v2.x);
+        const fixed_t v2y = MAPTOFIXED(line->v2.y);
+
+        if (P_DivlineSide(v1x, v1y, &_g->los.strace) == P_DivlineSide(v2x, v2y, &_g->los.strace))
+            continue;
+
+        divl.dx = v2x - (divl.x = v1x);
+        divl.dy = v2y - (divl.y = v1y);
 
         // line isn't crossed?
         if (P_DivlineSide(_g->los.strace.x, _g->los.strace.y, &divl) == P_DivlineSide(_g->los.t2x, _g->los.t2y, &divl))
             continue;
 
-        // stop because it is not two sided anyway
-        if (!(line->flags & ML_TWOSIDED) || line->sidenum[1] == NO_INDEX)
-            return false;
 
-        // no wall to block sight with?
-        if ((front = SG_FRONTSECTOR(seg))->floorheight == (back = SG_BACKSECTOR(seg))->floorheight && front->ceilingheight == back->ceilingheight)
-            continue;
-
-        // possible occluder
-        // because of ceiling height differences
-        opentop = front->ceilingheight < back->ceilingheight ?
-                    front->ceilingheight : back->ceilingheight ;
-
-        // because of floor height differences
-        openbottom = front->floorheight > back->floorheight ?
-                    front->floorheight : back->floorheight ;
-
-        // quick test for totally closed doors
-        if (openbottom >= opentop)
+        // cph - if bottom >= top or top < minz or bottom > maxz then it must be
+        // solid wrt this LOS
+        if (!(line->flags & ML_TWOSIDED) || (openbottom >= opentop) ||
+                (opentop < _g->los.minz) || (openbottom > _g->los.maxz))
             return false;
 
         // crosses a two sided line
@@ -3104,31 +3317,57 @@ static boolean P_CrossSubsector(int num)
     return true;
 }
 
-boolean P_CrossBSPNode(int bspnum)
+//Non recursive: where the partition is crossed, the ending side is
+//pushed and crossed once the starting side is done, in the same order
+//as the recursive version. A full stack falls back to recursion.
+bool P_CrossBSPNode(int bspnum)
 {
-    while (!(bspnum & NF_SUBSECTOR))
+    unsigned short stack[MAX_BSP_DEPTH];
+    int sp = 0;
+
+    while(true)
     {
-        const mapnode_t *bsp = nodes + bspnum;
+        while (!(bspnum & NF_SUBSECTOR))
+        {
+            const mapnode_t *bsp = nodes + bspnum;
 
-        divline_t dl;
-        dl.x = ((fixed_t)bsp->x << FRACBITS);
-        dl.y = ((fixed_t)bsp->y << FRACBITS);
-        dl.dx = ((fixed_t)bsp->dx << FRACBITS);
-        dl.dy = ((fixed_t)bsp->dy << FRACBITS);
+            divline_t dl;
+            dl.x = ((fixed_t)bsp->x << FRACBITS);
+            dl.y = ((fixed_t)bsp->y << FRACBITS);
+            dl.dx = ((fixed_t)bsp->dx << FRACBITS);
+            dl.dy = ((fixed_t)bsp->dy << FRACBITS);
 
-        int side,side2;
-        side = P_DivlineSide(_g->los.strace.x,_g->los.strace.y,&dl)&1;
-        side2= P_DivlineSide(_g->los.t2x, _g->los.t2y, &dl);
+            int side,side2;
+            side = P_DivlineSide(_g->los.strace.x,_g->los.strace.y,&dl)&1;
+            side2= P_DivlineSide(_g->los.t2x, _g->los.t2y, &dl);
 
-        if (side == side2)
-            bspnum = bsp->children[side]; // doesn't touch the other side
-        else         // the partition plane is crossed here
-            if (!P_CrossBSPNode(bsp->children[side]))
-                return 0;  // cross the starting side
-            else
-                bspnum = bsp->children[side^1];  // cross the ending side
+            if (side == side2)
+                bspnum = bsp->children[side]; // doesn't touch the other side
+            else         // the partition plane is crossed here
+            {
+                if (sp == MAX_BSP_DEPTH)
+                {
+                    if (!P_CrossBSPNode(bsp->children[side]))
+                        return false;
+
+                    bspnum = bsp->children[side^1];
+                }
+                else
+                {
+                    stack[sp++] = bsp->children[side^1]; // cross the ending side later
+                    bspnum = bsp->children[side];  // cross the starting side
+                }
+            }
+        }
+
+        if (!P_CrossSubsector(bspnum == -1 ? 0 : bspnum & ~NF_SUBSECTOR))
+            return false;
+
+        if (sp == 0)
+            return true;
+
+        bspnum = stack[--sp];
     }
-    return P_CrossSubsector(bspnum == -1 ? 0 : bspnum & ~NF_SUBSECTOR);
 }
 
 
@@ -3137,62 +3376,12 @@ boolean P_CrossBSPNode(int bspnum)
 // P_MobjThinker
 //
 
-void P_NightmareRespawn(mobj_t* mobj);
+void P_MobjThinkerStill(mobj_t* mobj);
 void P_XYMovement (mobj_t* mo);
 void P_ZMovement (mobj_t* mo);
 
 
-//
-// P_SetMobjState
-// Returns true if the mobj is still present.
-//
-
-boolean P_SetMobjState(mobj_t* mobj, statenum_t state)
-{
-    const state_t*	st;
-
-    do
-    {
-        if (state == S_NULL)
-        {
-            mobj->state = (state_t *) S_NULL;
-            P_RemoveMobj (mobj);
-            return false;
-        }
-
-        st = &states[state];
-        mobj->state = st;
-        mobj->tics = st->tics;
-        mobj->sprite = st->sprite;
-        mobj->frame = st->frame;
-
-        // Modified handling.
-        // Call action functions when the state is set
-        if(st->action)
-        {
-            if(!(_g->player.cheats & CF_ENEMY_ROCKETS))
-            {
-                st->action(mobj);
-            }
-            else
-            {
-                if(mobjinfo[mobj->type].missilestate && (state >= mobjinfo[mobj->type].missilestate) && (state < mobjinfo[mobj->type].painstate))
-                    A_CyberAttack(mobj);
-                else
-                    st->action(mobj);
-            }
-        }
-
-        state = st->nextstate;
-
-    } while (!mobj->tics);
-
-    return true;
-}
-
-
-
-void P_MobjThinker (mobj_t* mobj)
+void P_MobjThinker (mobj_t* mobj, void*)
 {
     // killough 11/98:
     // removed old code which looked at target references
@@ -3202,14 +3391,14 @@ void P_MobjThinker (mobj_t* mobj)
     if (mobj->momx | mobj->momy || mobj->flags & MF_SKULLFLY)
     {
         P_XYMovement(mobj);
-        if (mobj->thinker.function != P_MobjThinker) // cph - Must've been removed
+        if (mobj->thinker.function != (think_t)P_MobjThinker) // cph - Must've been removed
             return;       // killough - mobj was removed
     }
 
     if (mobj->z != mobj->floorz || mobj->momz)
     {
         P_ZMovement(mobj);
-        if (mobj->thinker.function != P_MobjThinker) // cph - Must've been removed
+        if (mobj->thinker.function != (think_t)P_MobjThinker) // cph - Must've been removed
             return;       // killough - mobj was removed
     }
 
@@ -3227,29 +3416,7 @@ void P_MobjThinker (mobj_t* mobj)
                 return;     // freed itself
     }
     else
-    {
-
-        // check for nightmare respawn
-
-        if (! (mobj->flags & MF_COUNTKILL) )
-            return;
-
-        if (!_g->respawnmonsters)
-            return;
-
-        mobj->movecount++;
-
-        if (mobj->movecount < 12*35)
-            return;
-
-        if (_g->leveltime & 31)
-            return;
-
-        if (P_Random () > 4)
-            return;
-
-        P_NightmareRespawn (mobj);
-    }
+        P_MobjThinkerStill(mobj);   // ROM: rarely reached
 
 }
 
@@ -3284,40 +3451,16 @@ void P_RunThinkers (void)
 
     while(th != th_end)
     {
-        /* Changed for the JT5295 port: "next" is read after the call, as in Doom (its demos need it): what the last thinker adds
-         * thinks in the same tic. GBADoom read it before the call for all thinkers. */
-        const think_t function = th->function;
-        if (function == P_RemoveThinkerDelayed || function == P_RemoveThingDelayed)
-        {
-            thinker_t* th_next = th->next;      // the call frees the thinker
-            function(th);
-            th = th_next;
-            continue;
-        }
-        if(function)
-            function(th);
+        thinker_t* th_next = th->next;
+        if(th->function)
+            th->function(th, NULL);
 
-        th = th->next;
+        th = th_next;
     }
-}
-
-
-
-/* Changed: this reads a GBA timer register and is unused on this
- * console. Renamed only so that it stops shadowing the global platform
- * function of the same name in port/i_system_console.c - which is what
- * made the game freeze on a black screen for a while. */
-static int I_GetTime_gbatimer(void) __attribute__((unused));
-static int I_GetTime_gbatimer(void)
-{
-    int thistimereply = *((unsigned short*)(0x400010C));
-
-    return thistimereply;
 }
 
 /* Time base for this port: the core cycle counter, 35 Hz. */
 extern int I_GetTime_e32(void);
-
 
 int I_GetTime(void)
 {
@@ -3326,9 +3469,7 @@ int I_GetTime(void)
     thistimereply = I_GetTime_e32();
 
     if (thistimereply < _g->lasttimereply)
-    {
         _g->basetime -= 0xffff;
-    }
 
     _g->lasttimereply = thistimereply;
 

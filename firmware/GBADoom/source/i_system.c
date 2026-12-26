@@ -7,7 +7,7 @@
  *  Copyright (C) 1999 by
  *  id Software, Chi Hoang, Lee Killough, Jim Flynn, Rand Phares, Ty Halderman
  *  Copyright (C) 1999-2006 by Colin Phipps, Florian Schulze
- *  
+ *
  *  Copyright 2005, 2006 by
  *  Florian Schulze, Colin Phipps, Neil Stevens, Andrey Budko
  *
@@ -35,25 +35,17 @@
 
 
 #include <sys/stat.h>
-#include <errno.h>
-
-#include "doomtype.h"
+#include <stdio.h>
 #include "m_fixed.h"
 #include "i_system.h"
-#include "doomdef.h"
-#include "lprintf.h"
 
 #include "i_system.h"
-#include "i_system_e32.h"
-
-#include "global_data.h"
 
 
 /* cphipps - I_GetVersionString
- * Returns a version string in the given buffer 
+ * Returns the version string
  */
-const char* I_GetVersionString(char* buf, size_t sz)
+const char* I_GetVersionString(void)
 {
-    sprintf(buf,"GBADoom v%s",VERSION);
-    return buf;
+    return "GBADoom v" VERSION;
 }

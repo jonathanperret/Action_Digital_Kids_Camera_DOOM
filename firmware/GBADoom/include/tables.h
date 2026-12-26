@@ -56,10 +56,10 @@
 #define ANGLETOFINESHIFT        19
 
 // Binary Angle Measument, BAM.
-#define ANG45   0x20000000
-#define ANG90   0x40000000
-#define ANG180  0x80000000
-#define ANG270  0xc0000000
+#define ANG45   0x20000000u
+#define ANG90   0x40000000u
+#define ANG180  0x80000000u
+#define ANG270  0xc0000000u
 #ifndef M_PI
 #define M_PI    3.14159265358979323846
 #endif
@@ -69,9 +69,6 @@
 #define DBITS      (FRACBITS-SLOPEBITS)
 
 typedef unsigned angle_t;
-
-// Load trig tables if needed
-void R_LoadTrigTables(void);
 
 // Effective size is 10240.
 extern const fixed_t finesine[10240];
@@ -89,17 +86,21 @@ extern const angle_t tantoangle[2049];
 
 extern const int viewangletox[4096];
 
+//Copied to VRAM at startup (vram_spare.h).
 extern const angle_t xtoviewangle[121];
-extern const angle_t* xtoviewangle_vram; //VRAM Copy.
 
-
-extern const fixed_t yslope[160];
-extern const fixed_t* yslope_vram; //VRAM Copy.
+//One entry per view row.
+extern const fixed_t yslope[128];
 
 extern const fixed_t distscale[120];
-extern const fixed_t* distscale_vram; //VRAM Copy.
 
-extern short* screenheightarray;
-extern short* negonearray;
+//Colormap numbers for Doom's diminishing light, by light level
+//and wall/sprite scale or flat distance (see tables.c).
+extern const unsigned char scalelight[16][160];
+extern const unsigned char zlight[16][128];
+
+//ceil(2^32 / n), for exact small divides (R_DivSmall).
+extern const unsigned int smallRecip[128];
+
 
 #endif

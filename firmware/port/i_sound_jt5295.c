@@ -39,7 +39,7 @@ const int snd_samplerate = 16000;
 #define NUM_CHANNELS   MAX_CHANNELS
 
 typedef struct {
-    const uint8_t *data;      /* unsigned 8-bit PCM inside the WAD */
+    const uint8_t *data;      /* signed 8-bit PCM inside the WAD (GbaWadUtil) */
     uint32_t       len;       /* samples */
     uint32_t       pos;       /* 16.16 */
     uint32_t       step;      /* 16.16 increment per output sample */
@@ -134,7 +134,7 @@ static void mix_block(int16_t *dst)
             if (!c->active) continue;
             const uint32_t idx = c->pos >> 16;
             if (idx >= c->len) { c->active = 0; continue; }
-            acc += ((int32_t)c->data[idx] - 128) * c->vol * 2;
+            acc += (int32_t)(int8_t)c->data[idx] * c->vol * 2;
             c->pos += c->step;
         }
         if (acc > 32767) acc = 32767;
@@ -168,11 +168,11 @@ void I_InitSound(void)
 {
     for (unsigned i = 0; i < NUM_CHANNELS; i++) chans[i].active = 0;
     for (unsigned i = 0; i < NUMSFX; i++) lump_cache[i] = -2;
-    if (!platform_speaker_start()) { lprintf(LO_INFO, "I_InitSound: audio init failed, sound off"); return; }
+    if (!platform_speaker_start()) { lprintf("I_InitSound: audio init failed, sound off"); return; }
     mus_init(genmidi_instruments);
     sound_ready = 1;
     platform_on_service(plat_audio_poll);
-    lprintf(LO_INFO, "I_InitSound: DAC ready, %u Hz mono", MIX_RATE);
+    lprintf("I_InitSound: DAC ready, %u Hz mono", MIX_RATE);
 }
 
 /* Music: the scores are lumps of the game data, played by a small FM synthesizer (music_fm.c) with the GENMIDI instruments (music_data.inc, from the

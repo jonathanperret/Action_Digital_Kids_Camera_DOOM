@@ -33,19 +33,12 @@
  *
  *-----------------------------------------------------------------------------*/
 
-#include "doomstat.h"
-#include "w_wad.h"
 #include "r_main.h"
 #include "r_draw.h"
 #include "v_video.h"
-#include "st_stuff.h"
-#include "g_game.h"
-#include "am_map.h"
-#include "lprintf.h"
-
 #include "gba_functions.h"
-
 #include "global_data.h"
+#include "vram_spare.h"
 
 //
 // All drawing to the view buffer is accomplished in this file.
@@ -67,10 +60,9 @@
 void R_SetDefaultDrawColumnVars(draw_column_vars_t *dcvars)
 {
     dcvars->x = dcvars->yl = dcvars->yh = 0;
-	dcvars->iscale = dcvars->texturemid = 0;
-	dcvars->source = NULL;
+    dcvars->iscale = dcvars->texturemid = 0;
+    dcvars->source = NULL;
     dcvars->colormap = colormaps;
-	dcvars->translation = NULL;
 }
 
 //
@@ -83,20 +75,25 @@ void R_SetDefaultDrawColumnVars(draw_column_vars_t *dcvars)
 
 void R_InitBuffer()
 {
-	// Same with base row offset.
+    // Same with base row offset.
     drawvars.byte_topleft = _g->screens[0].data;
 
 
     //Copy lookup tables to fast VRAM.
-    BlockCopy((void*)xtoviewangle_vram, xtoviewangle, sizeof(xtoviewangle));
+    BlockCopy(vram1_spare->xtoviewangle, xtoviewangle, sizeof(vram1_spare->xtoviewangle));
 
-    BlockCopy((void*)yslope_vram, yslope, sizeof(yslope));
+    BlockCopy(vram1_spare->yslope, yslope, sizeof(vram1_spare->yslope));
 
-    BlockCopy((void*)distscale_vram, distscale, sizeof(distscale));
+    BlockCopy(vram1_spare->distscale, distscale, sizeof(vram1_spare->distscale));
 
-    for(int i = 0; i < 120; i++)
-        negonearray[i] = -1;
+    //All light level colormaps.
+    BlockCopy(vram_tail->lightColormaps, colormaps, sizeof(vram_tail->lightColormaps));
 
-    for(int i = 0; i < 120; i++)
-        screenheightarray[i] = 128;
+    for(int i = 0; i < SCREENWIDTH; i++)
+        oam_spare->negonearray[i] = -1;
+
+    for(int i = 0; i < SCREENWIDTH; i++)
+        oam_spare->screenheightarray[i] = viewheight;
+
+    _g->tmbbox = oam_spare->tmpbbox;
 }

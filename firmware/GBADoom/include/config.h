@@ -142,9 +142,9 @@
 /* Set to the attribute to apply to struct definitions to make them packed */
 
 #ifndef __WINS__
-	#define PACKEDATTR __attribute__((packed))
+    #define PACKEDATTR __attribute__((packed))
 #else
-	#define PACKEDATTR
+    #define PACKEDATTR
 #endif
 /* Define to enable internal range checking */
 
@@ -179,7 +179,7 @@
    illegally freed blocks */
 
 #ifdef DEBUG
-	#define ZONEIDCHECK 1
+    #define ZONEIDCHECK 1
 #endif
 
 /* Define to empty if `const' does not conform to ANSI C. */
@@ -193,9 +193,9 @@
 //#ifndef __cplusplus
 
 #ifdef __WINS__
-	#define inline __inline
+    #define inline __inline
 #else
-	#define inline __inline__
+    #define inline __inline__
 #endif
 
 /* Define to `unsigned int' if <sys/types.h> does not define. */

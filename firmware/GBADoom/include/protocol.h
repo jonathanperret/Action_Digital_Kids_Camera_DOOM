@@ -51,7 +51,7 @@ enum packet_type_e {
 typedef struct {
   byte checksum;       // Simple checksum of the entire packet
   byte type;           /* Type of packet */
-  byte reserved[2];	/* Was random in prboom <=2.2.4, now 0 */
+  byte reserved[2];    /* Was random in prboom <=2.2.4, now 0 */
   unsigned tic;        // Timestamp
 } PACKEDATTR packet_header_t;
 

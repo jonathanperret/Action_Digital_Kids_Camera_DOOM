@@ -31,14 +31,12 @@
  *
  *-----------------------------------------------------------------------------*/
 
-#include "doomstat.h"
 #include "p_user.h"
 #include "p_spec.h"
 #include "p_tick.h"
 #include "p_map.h"
 
 #include "global_data.h"
-#include "plat.h"
 
 
 //
@@ -57,7 +55,7 @@
 
 void P_InitThinkers(void)
 {
-  thinkercap.prev = thinkercap.next  = &thinkercap;
+    thinkercap.prev = thinkercap.next  = &thinkercap;
 }
 
 //
@@ -67,10 +65,10 @@ void P_InitThinkers(void)
 
 void P_AddThinker(thinker_t* thinker)
 {
-  thinkercap.prev->next = thinker;
-  thinker->next = &thinkercap;
-  thinker->prev = thinkercap.prev;
-  thinkercap.prev = thinker;
+    thinkercap.prev->next = thinker;
+    thinker->next = &thinkercap;
+    thinker->prev = thinkercap.prev;
+    thinkercap.prev = thinker;
 }
 
 //
@@ -91,7 +89,7 @@ void P_AddThinker(thinker_t* thinker)
 // that the next step in P_RunThinkers() will get its successor.
 //
 
-void P_RemoveThinkerDelayed(thinker_t *thinker)
+void P_RemoveThinkerDelayed(thinker_t *thinker, void*)
 {
 
     thinker_t *next = thinker->next;
@@ -104,7 +102,7 @@ void P_RemoveThinkerDelayed(thinker_t *thinker)
     Z_Free(thinker);
 }
 
-void P_RemoveThingDelayed(thinker_t *thinker)
+void P_RemoveThingDelayed(thinker_t *thinker, void*)
 {
 
     thinker_t *next = thinker->next;
@@ -137,12 +135,31 @@ void P_RemoveThingDelayed(thinker_t *thinker)
 
 void P_RemoveThinker(thinker_t *thinker)
 {
-  thinker->function = P_RemoveThinkerDelayed;
+    thinker->function = (think_t)P_RemoveThinkerDelayed;
 }
+
+// P_UnlinkThinker
+// Takes a thing that stops thinking out of the list, without freeing it
+// (see P_StartDrawAnim). P_RemoveThing links it back in.
+
+void P_UnlinkThinker(thinker_t *thinker)
+{
+    (thinker->next->prev = thinker->prev)->next = thinker->next;
+    thinker->next = thinker->prev = NULL;
+}
+
+// The free is delayed for things that don't think too: iterators such as
+// P_BlockThingsIterator read the next link of a thing after a callback
+// that removed it, and a spawn in the same tic could otherwise reuse its
+// pool slot. Things that never think aren't in the thinker list
+// (P_SpawnMobj), so link them in now.
 
 void P_RemoveThing(mobj_t *thing)
 {
-  thing->thinker.function = P_RemoveThingDelayed;
+    if (!thing->thinker.next)
+        P_AddThinker(&thing->thinker);
+
+    thing->thinker.function = (think_t)P_RemoveThingDelayed;
 }
 
 
@@ -151,10 +168,10 @@ void P_RemoveThing(mobj_t *thing)
  */
 thinker_t* P_NextThinker(thinker_t* th)
 {
-  thinker_t* top = &_g->thinkerclasscap[th_all];
-  if (!th) th = top;
-  th = th->next;
-  return th == top ? NULL : th;
+    thinker_t* top = &_g->thinkerclasscap[th_all];
+    if (!th) th = top;
+    th = th->next;
+    return th == top ? NULL : th;
 }
 
 /*
@@ -177,7 +194,7 @@ void P_SetTarget(mobj_t **mop, mobj_t *targ)
 
 void P_Ticker (void)
 {
-  /* pause if in menu and at least one tic has been run
+    /* pause if in menu and at least one tic has been run
    *
    * killough 9/29/98: note that this ties in with basetic,
    * since G_Ticker does the pausing during recording or
@@ -186,27 +203,19 @@ void P_Ticker (void)
    * All of this complicated mess is used to preserve demo sync.
    */
 
-  /* Changed for the JT5295 port: the pauses of a demo. */
-  if (_g->demoplayback && _g->demopaused)
-    return;
+    if (_g->menuactive && !_g->demoplayback && _g->player.viewz != 1)
+        return;
 
-  if (_g->menuactive && !_g->demoplayback && _g->player.viewz != 1)
-    return;
+    P_MapStart();
+    // not if this is an intermission screen
+    if(_g->gamestate==GS_LEVEL)
+        if (_g->playeringame)
+            P_PlayerThink(&_g->player);
 
-  P_MapStart();
-               // not if this is an intermission screen
-  if(_g->gamestate==GS_LEVEL)
-    if (_g->playeringame)
-      P_PlayerThink(&_g->player);
-
-  P_RunThinkers();
-  P_UpdateSpecials();
-  P_RespawnSpecials();
-  P_MapEnd();
-  _g->leveltime++;                       // for par times
-
-#if DOOM_DEMO_TRACE
-  plat_demo_trace();
-#endif
+    P_RunThinkers();
+    P_UpdateSpecials();
+    P_RespawnSpecials();
+    P_MapEnd();
+    _g->leveltime++;                       // for par times
 }
 

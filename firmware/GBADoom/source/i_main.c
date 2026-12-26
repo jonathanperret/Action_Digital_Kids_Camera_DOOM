@@ -28,8 +28,7 @@
  *
  * DESCRIPTION:
  *      Startup and quit functions. Handles signals, inits the
- *      memory management, then calls D_DoomMain. Also contains
- *      I_Init which does other system-related startup stuff.
+ *      memory management, then calls D_DoomMain.
  *
  *-----------------------------------------------------------------------------
  */
@@ -41,25 +40,19 @@
 #include <unistd.h>
 #endif
 
-#include "doomdef.h"
 #include "d_main.h"
-#include "m_fixed.h"
 #include "i_system.h"
 #include "i_video.h"
 #include "z_zone.h"
 #include "lprintf.h"
-#include "m_random.h"
-#include "doomstat.h"
-#include "g_game.h"
-#include "m_misc.h"
+
 #include "i_sound.h"
 #include "i_main.h"
 #include "lprintf.h"
 #include "global_data.h"
+#include "doom_iwad.h"
 
-#include <signal.h>
-#include <stdio.h>
-#include <stdlib.h>
+#include <string.h>
 
 /* Most of the following has been rewritten by Lee Killough
  *
@@ -68,27 +61,22 @@
  * cphipps - much made static
  */
 
-void I_Init(void)
-{
-    if (!(nomusicparm && nosfxparm))
-        I_InitSound();
-}
-
 static void PrintVer(void)
 {
-    char vbuf[24];
-    lprintf(LO_INFO,"%s",I_GetVersionString(vbuf,200));
+    lprintf("%s", I_GetVersionString());
 }
 
 int main(int argc, const char * const * argv)
 {
+    (void)argc;
+    (void)argv;
+
+    /* Changed for the JT5295 port: port/wad.c has read the WAD by now. */
+
     /* cphipps - call to video specific startup code */
     I_PreInitGraphics();
 
     PrintVer();
-
-    //Call this before Z_Init as maxmod uses malloc.
-    I_Init();
 
     Z_Init();                  /* 1/18/98 killough: start up memory stuff first */
 

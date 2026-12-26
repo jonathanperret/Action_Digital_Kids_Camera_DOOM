@@ -33,6 +33,19 @@ inline static void BlockCopy(void* dest, const void* src, const unsigned int len
 #endif
 }
 
+//As BlockCopy, but 16 bits at a time, for halfword aligned data.
+//len is in bytes and must be at least 2 (a DMA count of 0 means 0x4000).
+inline static void BlockCopy16(void* dest, const void* src, const unsigned int len)
+{
+#ifdef GBA
+    const int halfwords = len >> 1;
+
+    DMA3COPY(src, dest, DMA_DST_INC | DMA_SRC_INC | DMA16 | DMA_IMMEDIATE | halfwords)
+#else
+    memcpy(dest, src, len & 0xfffffffe);
+#endif
+}
+
 inline static void CpuBlockCopy(void* dest, const void* src, const unsigned int len)
 {
 #ifdef GBA
@@ -51,7 +64,14 @@ inline static void BlockSet(void* dest, volatile unsigned int val, const unsigne
 
     DMA3COPY(&val, dest, DMA_SRC_FIXED | DMA_DST_INC | DMA32 | DMA_IMMEDIATE | words)
 #else
-    memset(dest, val, len & 0xfffffffc);
+
+    unsigned int count = len >> 2;
+    unsigned int* d = (unsigned int*)dest;
+
+    do
+    {
+        *d++ = val;
+    } while(--count);
 #endif
 }
 

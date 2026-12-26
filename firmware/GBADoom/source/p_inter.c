@@ -42,45 +42,10 @@
 #include "lprintf.h"
 
 #include "p_inter.h"
-#include "p_enemy.h"
-
 #include "global_data.h"
-
-#ifdef __GNUG__
-#pragma implementation "p_inter.h"
-#endif
 #include "p_inter.h"
 
 #define BONUSADD        6
-
-// Ty 03/07/98 - add deh externals
-// Maximums and such were hardcoded values.  Need to externalize those for
-// dehacked support (and future flexibility).  Most var names came from the key
-// strings used in dehacked.
-
-const int initial_health = 100;
-const int initial_bullets = 50;
-const int maxhealth = 100; // was MAXHEALTH as a #define, used only in this module
-const int max_armor = 200;
-const int green_armor_class = 1;  // these are involved with armortype below
-const int blue_armor_class = 2;
-const int max_soul = 200;
-const int soul_health = 100;
-const int mega_health = 200;
-const int god_health = 100;   // these are used in cheats (see st_stuff.c)
-const int idfa_armor = 200;
-const int idfa_armor_class = 2;
-// not actually used due to pairing of cheat_k and cheat_fa
-const int idkfa_armor = 200;
-const int idkfa_armor_class = 2;
-
-const int bfgcells = 40;      // used in p_pspr.c
-// Ty 03/07/98 - end deh externals
-
-// a weapon is found with two clip loads,
-// a big item has five clip loads
-const int maxammo[NUMAMMO]  = {200, 50, 300, 50};
-const int clipammo[NUMAMMO] = { 10,  4,  20,  1};
 
 //
 // GET STUFF
@@ -93,74 +58,74 @@ const int clipammo[NUMAMMO] = { 10,  4,  20,  1};
 // Returns false if the ammo can't be picked up at all
 //
 
-static boolean P_GiveAmmo(player_t *player, ammotype_t ammo, int num)
+static bool P_GiveAmmo(player_t *player, ammotype_t ammo, int num)
 {
-  int oldammo;
+    int oldammo;
 
-  if (ammo == am_noammo)
-    return false;
+    if (ammo == am_noammo)
+        return false;
 
 #ifdef RANGECHECK
-  if (ammo < 0 || ammo > NUMAMMO)
-    I_Error ("P_GiveAmmo: bad type %i", ammo);
+    if (ammo < 0 || ammo > NUMAMMO)
+        I_Error ("P_GiveAmmo: bad type %d", ammo);
 #endif
 
-  if ( player->ammo[ammo] == player->maxammo[ammo]  )
-    return false;
+    if ( player->ammo[ammo] == player->maxammo[ammo]  )
+        return false;
 
-  if (num)
-    num *= clipammo[ammo];
-  else
-    num = clipammo[ammo]/2;
+    if (num)
+        num *= miscinfo->clipammo[ammo];
+    else
+        num = miscinfo->clipammo[ammo]/2;
 
-  // give double ammo in trainer mode, you'll need in nightmare
-  if (_g->gameskill == sk_baby || _g->gameskill == sk_nightmare)
-    num <<= 1;
+    // give double ammo in trainer mode, you'll need in nightmare
+    if (_g->gameskill == sk_baby || _g->gameskill == sk_nightmare)
+        num <<= 1;
 
-  oldammo = player->ammo[ammo];
-  player->ammo[ammo] += num;
+    oldammo = player->ammo[ammo];
+    player->ammo[ammo] += num;
 
-  if (player->ammo[ammo] > player->maxammo[ammo])
-    player->ammo[ammo] = player->maxammo[ammo];
+    if (player->ammo[ammo] > player->maxammo[ammo])
+        player->ammo[ammo] = player->maxammo[ammo];
 
-  // If non zero ammo, don't change up weapons, player was lower on purpose.
-  if (oldammo)
-    return true;
+    // If non zero ammo, don't change up weapons, player was lower on purpose.
+    if (oldammo)
+        return true;
 
-  // We were down to zero, so select a new weapon.
-  // Preferences are not user selectable.
+    // We were down to zero, so select a new weapon.
+    // Preferences are not user selectable.
 
-  switch (ammo)
+    switch (ammo)
     {
     case am_clip:
-      if (player->readyweapon == wp_fist) {
-        if (player->weaponowned[wp_chaingun])
-          player->pendingweapon = wp_chaingun;
-        else
-          player->pendingweapon = wp_pistol;
-      }
-      break;
+        if (player->readyweapon == wp_fist) {
+            if (player->weaponowned[wp_chaingun])
+                player->pendingweapon = wp_chaingun;
+            else
+                player->pendingweapon = wp_pistol;
+        }
+        break;
 
     case am_shell:
-      if (player->readyweapon == wp_fist || player->readyweapon == wp_pistol)
-        if (player->weaponowned[wp_shotgun])
-          player->pendingweapon = wp_shotgun;
-        break;
-
-      case am_cell:
         if (player->readyweapon == wp_fist || player->readyweapon == wp_pistol)
-          if (player->weaponowned[wp_plasma])
-            player->pendingweapon = wp_plasma;
+            if (player->weaponowned[wp_shotgun])
+                player->pendingweapon = wp_shotgun;
         break;
 
-      case am_misl:
+    case am_cell:
+        if (player->readyweapon == wp_fist || player->readyweapon == wp_pistol)
+            if (player->weaponowned[wp_plasma])
+                player->pendingweapon = wp_plasma;
+        break;
+
+    case am_misl:
         if (player->readyweapon == wp_fist)
-          if (player->weaponowned[wp_missile])
-            player->pendingweapon = wp_missile;
+            if (player->weaponowned[wp_missile])
+                player->pendingweapon = wp_missile;
     default:
-      break;
+        break;
     }
-  return true;
+    return true;
 }
 
 //
@@ -168,29 +133,29 @@ static boolean P_GiveAmmo(player_t *player, ammotype_t ammo, int num)
 // The weapon name may have a MF_DROPPED flag ored in.
 //
 
-static boolean P_GiveWeapon(player_t *player, weapontype_t weapon, boolean dropped)
+static bool P_GiveWeapon(player_t *player, weapontype_t weapon, bool dropped)
 {
-  boolean gaveammo;
-  boolean gaveweapon;
+    bool gaveammo;
+    bool gaveweapon;
 
-  if (weaponinfo[weapon].ammo != am_noammo)
+    if (weaponinfo[weapon].ammo != am_noammo)
     {
-      // give one clip with a dropped weapon,
-      // two clips with a found weapon
-      gaveammo = P_GiveAmmo (player, weaponinfo[weapon].ammo, dropped ? 1 : 2);
+        // give one clip with a dropped weapon,
+        // two clips with a found weapon
+        gaveammo = P_GiveAmmo (player, weaponinfo[weapon].ammo, dropped ? 1 : 2);
     }
-  else
-    gaveammo = false;
+    else
+        gaveammo = false;
 
-  if (player->weaponowned[weapon])
-    gaveweapon = false;
-  else
+    if (player->weaponowned[weapon])
+        gaveweapon = false;
+    else
     {
-      gaveweapon = true;
-      player->weaponowned[weapon] = true;
-      player->pendingweapon = weapon;
+        gaveweapon = true;
+        player->weaponowned[weapon] = true;
+        player->pendingweapon = weapon;
     }
-  return gaveweapon || gaveammo;
+    return gaveweapon || gaveammo;
 }
 
 //
@@ -198,15 +163,15 @@ static boolean P_GiveWeapon(player_t *player, weapontype_t weapon, boolean dropp
 // Returns false if the body isn't needed at all
 //
 
-static boolean P_GiveBody(player_t *player, int num)
+static bool P_GiveBody(player_t *player, int num)
 {
-  if (player->health >= maxhealth)
-    return false; // Ty 03/09/98 externalized MAXHEALTH to maxhealth
-  player->health += num;
-  if (player->health > maxhealth)
-    player->health = maxhealth;
-  player->mo->health = player->health;
-  return true;
+    if (player->health >= MAXHEALTH)
+        return false;
+    player->health += num;
+    if (player->health > MAXHEALTH)
+        player->health = MAXHEALTH;
+    player->mo->health = player->health;
+    return true;
 }
 
 //
@@ -215,14 +180,14 @@ static boolean P_GiveBody(player_t *player, int num)
 // than the current armor.
 //
 
-static boolean P_GiveArmor(player_t *player, int armortype)
+static bool P_GiveArmor(player_t *player, int armortype)
 {
-  int hits = armortype*100;
-  if (player->armorpoints >= hits)
-    return false;   // don't pick up
-  player->armortype = armortype;
-  player->armorpoints = hits;
-  return true;
+    int hits = armortype*100;
+    if (player->armorpoints >= hits)
+        return false;   // don't pick up
+    player->armortype = armortype;
+    player->armorpoints = hits;
+    return true;
 }
 
 //
@@ -231,10 +196,10 @@ static boolean P_GiveArmor(player_t *player, int armortype)
 
 static void P_GiveCard(player_t *player, card_t card)
 {
-  if (player->cards[card])
-    return;
-  player->bonuscount = BONUSADD;
-  player->cards[card] = 1;
+    if (player->cards[card])
+        return;
+    player->bonuscount = BONUSADD;
+    player->cards[card] = 1;
 }
 
 //
@@ -243,32 +208,32 @@ static void P_GiveCard(player_t *player, card_t card)
 // Rewritten by Lee Killough
 //
 
-boolean P_GivePower(player_t *player, int power)
+bool P_GivePower(player_t *player, int power)
 {
-  static const int tics[NUMPOWERS] = {
-    INVULNTICS, 1 /* strength */, INVISTICS,
-    IRONTICS, 1 /* allmap */, INFRATICS,
-   };
+    static const int tics[NUMPOWERS] = {
+        INVULNTICS, 1 /* strength */, INVISTICS,
+        IRONTICS, 1 /* allmap */, INFRATICS,
+    };
 
-  switch (power)
+    switch (power)
     {
-      case pw_invisibility:
+    case pw_invisibility:
         player->mo->flags |= MF_SHADOW;
         break;
-      case pw_allmap:
+    case pw_allmap:
         if (player->powers[pw_allmap])
-          return false;
+            return false;
         break;
-      case pw_strength:
+    case pw_strength:
         P_GiveBody(player,100);
         break;
     }
 
-  // Unless player has infinite duration cheat, set duration (killough)
+    // Unless player has infinite duration cheat, set duration (killough)
 
-  if (player->powers[power] >= 0)
-    player->powers[power] = tics[power];
-  return true;
+    if (player->powers[power] >= 0)
+        player->powers[power] = tics[power];
+    return true;
 }
 
 //
@@ -277,309 +242,309 @@ boolean P_GivePower(player_t *player, int power)
 
 void P_TouchSpecialThing(mobj_t *special, mobj_t *toucher)
 {
-  player_t *player;
-  int      i;
-  int      sound;
-  fixed_t  delta = special->z - toucher->z;
+    player_t *player;
+    int      i;
+    int      sound;
+    fixed_t  delta = special->z - toucher->z;
 
-  if (delta > toucher->height || delta < -8*FRACUNIT)
-    return;        // out of reach
+    if (delta > toucher->height || delta < -8*FRACUNIT)
+        return;        // out of reach
 
-  sound = sfx_itemup;
-  player = P_MobjIsPlayer(toucher);
+    sound = sfx_itemup;
+    player = P_MobjIsPlayer(toucher);
 
-  // Dead thing touching.
-  // Can happen with a sliding player corpse.
-  if (toucher->health <= 0)
-    return;
+    // Dead thing touching.
+    // Can happen with a sliding player corpse.
+    if (toucher->health <= 0)
+        return;
 
     // Identify by sprite.
-  switch (special->sprite)
+    switch (special->state->sprite)
     {
-      // armor
+    // armor
     case SPR_ARM1:
-      if (!P_GiveArmor (player, green_armor_class))
-        return;
-      player->message = GOTARMOR; // Ty 03/22/98 - externalized
-      break;
+        if (!P_GiveArmor (player, green_armor_class))
+            return;
+        player->message = D_TEXT(GOTARMOR); // Ty 03/22/98 - externalized
+        break;
 
     case SPR_ARM2:
-      if (!P_GiveArmor (player, blue_armor_class))
-        return;
-      player->message = GOTMEGA; // Ty 03/22/98 - externalized
-      break;
+        if (!P_GiveArmor (player, blue_armor_class))
+            return;
+        player->message = D_TEXT(GOTMEGA); // Ty 03/22/98 - externalized
+        break;
 
         // bonus items
     case SPR_BON1:
-      player->health++;               // can go over 100%
-      if (player->health > (maxhealth * 2))
-        player->health = (maxhealth * 2);
-      player->mo->health = player->health;
-      player->message = GOTHTHBONUS; // Ty 03/22/98 - externalized
-      break;
+        player->health++;               // can go over 100%
+        if (player->health > maxhealth)
+            player->health = maxhealth;
+        player->mo->health = player->health;
+        player->message = D_TEXT(GOTHTHBONUS); // Ty 03/22/98 - externalized
+        break;
 
     case SPR_BON2:
-      player->armorpoints++;          // can go over 100%
-      if (player->armorpoints > max_armor)
-        player->armorpoints = max_armor;
-      if (!player->armortype)
-        player->armortype = green_armor_class;
-      player->message = GOTARMBONUS; // Ty 03/22/98 - externalized
-      break;
+        player->armorpoints++;          // can go over 100%
+        if (player->armorpoints > max_armor)
+            player->armorpoints = max_armor;
+        if (!player->armortype)
+            player->armortype = green_armor_class;
+        player->message = D_TEXT(GOTARMBONUS); // Ty 03/22/98 - externalized
+        break;
 
     case SPR_SOUL:
-      player->health += soul_health;
-      if (player->health > max_soul)
-        player->health = max_soul;
-      player->mo->health = player->health;
-      player->message = GOTSUPER; // Ty 03/22/98 - externalized
-      sound = sfx_getpow;
-      break;
+        player->health += soul_health;
+        if (player->health > max_soul)
+            player->health = max_soul;
+        player->mo->health = player->health;
+        player->message = D_TEXT(GOTSUPER); // Ty 03/22/98 - externalized
+        sound = sfx_getpow;
+        break;
 
     case SPR_MEGA:
-      if (_g->gamemode != commercial)
-        return;
-      player->health = mega_health;
-      player->mo->health = player->health;
-      P_GiveArmor (player,blue_armor_class);
-      player->message = GOTMSPHERE; // Ty 03/22/98 - externalized
-      sound = sfx_getpow;
-      break;
+        if (_g->gamemode != commercial)
+            return;
+        player->health = mega_health;
+        player->mo->health = player->health;
+        P_GiveArmor (player,blue_armor_class);
+        player->message = D_TEXT(GOTMSPHERE); // Ty 03/22/98 - externalized
+        sound = sfx_getpow;
+        break;
 
         // cards
         // leave cards for everyone
     case SPR_BKEY:
-      if (!player->cards[it_bluecard])
-        player->message = GOTBLUECARD; // Ty 03/22/98 - externalized
-      P_GiveCard (player, it_bluecard);
+        if (!player->cards[it_bluecard])
+            player->message = D_TEXT(GOTBLUECARD); // Ty 03/22/98 - externalized
+        P_GiveCard (player, it_bluecard);
         break;
 
     case SPR_YKEY:
-      if (!player->cards[it_yellowcard])
-        player->message = GOTYELWCARD; // Ty 03/22/98 - externalized
-      P_GiveCard (player, it_yellowcard);
+        if (!player->cards[it_yellowcard])
+            player->message = D_TEXT(GOTYELWCARD); // Ty 03/22/98 - externalized
+        P_GiveCard (player, it_yellowcard);
         break;
 
     case SPR_RKEY:
-      if (!player->cards[it_redcard])
-        player->message = GOTREDCARD; // Ty 03/22/98 - externalized
-      P_GiveCard (player, it_redcard);
+        if (!player->cards[it_redcard])
+            player->message = D_TEXT(GOTREDCARD); // Ty 03/22/98 - externalized
+        P_GiveCard (player, it_redcard);
         break;
 
     case SPR_BSKU:
-      if (!player->cards[it_blueskull])
-        player->message = GOTBLUESKUL; // Ty 03/22/98 - externalized
-      P_GiveCard (player, it_blueskull);
+        if (!player->cards[it_blueskull])
+            player->message = D_TEXT(GOTBLUESKUL); // Ty 03/22/98 - externalized
+        P_GiveCard (player, it_blueskull);
         break;
 
     case SPR_YSKU:
-      if (!player->cards[it_yellowskull])
-        player->message = GOTYELWSKUL; // Ty 03/22/98 - externalized
-      P_GiveCard (player, it_yellowskull);
+        if (!player->cards[it_yellowskull])
+            player->message = D_TEXT(GOTYELWSKUL); // Ty 03/22/98 - externalized
+        P_GiveCard (player, it_yellowskull);
         break;
 
     case SPR_RSKU:
-      if (!player->cards[it_redskull])
-        player->message = GOTREDSKULL; // Ty 03/22/98 - externalized
-      P_GiveCard (player, it_redskull);
+        if (!player->cards[it_redskull])
+            player->message = D_TEXT(GOTREDSKULL); // Ty 03/22/98 - externalized
+        P_GiveCard (player, it_redskull);
         break;
 
-      // medikits, heals
+        // medikits, heals
     case SPR_STIM:
-      if (!P_GiveBody (player, 10))
-        return;
-      player->message = GOTSTIM; // Ty 03/22/98 - externalized
-      break;
+        if (!P_GiveBody (player, 10))
+            return;
+        player->message = D_TEXT(GOTSTIM); // Ty 03/22/98 - externalized
+        break;
 
     case SPR_MEDI:
-      if (!P_GiveBody (player, 25))
-        return;
+        if (!P_GiveBody (player, 25))
+            return;
 
-      if (player->health < 50) // cph - 25 + the 25 just added, thanks to Quasar for reporting this bug
-        player->message = GOTMEDINEED; // Ty 03/22/98 - externalized
-      else
-        player->message = GOTMEDIKIT; // Ty 03/22/98 - externalized
-      break;
+        if (player->health < 50) // cph - 25 + the 25 just added, thanks to Quasar for reporting this bug
+            player->message = D_TEXT(GOTMEDINEED); // Ty 03/22/98 - externalized
+        else
+            player->message = D_TEXT(GOTMEDIKIT); // Ty 03/22/98 - externalized
+        break;
 
 
-      // power ups
+        // power ups
     case SPR_PINV:
-      if (!P_GivePower (player, pw_invulnerability))
-        return;
-      player->message = GOTINVUL; // Ty 03/22/98 - externalized
-      sound = sfx_getpow;
-      break;
+        if (!P_GivePower (player, pw_invulnerability))
+            return;
+        player->message = D_TEXT(GOTINVUL); // Ty 03/22/98 - externalized
+        sound = sfx_getpow;
+        break;
 
     case SPR_PSTR:
-      if (!P_GivePower (player, pw_strength))
-        return;
-      player->message = GOTBERSERK; // Ty 03/22/98 - externalized
-      if (player->readyweapon != wp_fist)
-        player->pendingweapon = wp_fist;
-      sound = sfx_getpow;
-      break;
+        if (!P_GivePower (player, pw_strength))
+            return;
+        player->message = D_TEXT(GOTBERSERK); // Ty 03/22/98 - externalized
+        if (player->readyweapon != wp_fist)
+            player->pendingweapon = wp_fist;
+        sound = sfx_getpow;
+        break;
 
     case SPR_PINS:
-      if (!P_GivePower (player, pw_invisibility))
-        return;
-      player->message = GOTINVIS; // Ty 03/22/98 - externalized
-      sound = sfx_getpow;
-      break;
+        if (!P_GivePower (player, pw_invisibility))
+            return;
+        player->message = D_TEXT(GOTINVIS); // Ty 03/22/98 - externalized
+        sound = sfx_getpow;
+        break;
 
     case SPR_SUIT:
-      if (!P_GivePower (player, pw_ironfeet))
-        return;
-      player->message = GOTSUIT; // Ty 03/22/98 - externalized
-      sound = sfx_getpow;
-      break;
+        if (!P_GivePower (player, pw_ironfeet))
+            return;
+        player->message = D_TEXT(GOTSUIT); // Ty 03/22/98 - externalized
+        sound = sfx_getpow;
+        break;
 
     case SPR_PMAP:
-      if (!P_GivePower (player, pw_allmap))
-        return;
-      player->message = GOTMAP; // Ty 03/22/98 - externalized
-      sound = sfx_getpow;
-      break;
+        if (!P_GivePower (player, pw_allmap))
+            return;
+        player->message = D_TEXT(GOTMAP); // Ty 03/22/98 - externalized
+        sound = sfx_getpow;
+        break;
 
     case SPR_PVIS:
-      if (!P_GivePower (player, pw_infrared))
-        return;
-      player->message = GOTVISOR; // Ty 03/22/98 - externalized
-      sound = sfx_getpow;
-      break;
+        if (!P_GivePower (player, pw_infrared))
+            return;
+        player->message = D_TEXT(GOTVISOR); // Ty 03/22/98 - externalized
+        sound = sfx_getpow;
+        break;
 
-      // ammo
+        // ammo
     case SPR_CLIP:
-      if (special->flags & MF_DROPPED)
+        if (special->flags & MF_DROPPED)
         {
-          if (!P_GiveAmmo (player,am_clip,0))
-            return;
+            if (!P_GiveAmmo (player,am_clip,0))
+                return;
         }
-      else
+        else
         {
-          if (!P_GiveAmmo (player,am_clip,1))
-            return;
+            if (!P_GiveAmmo (player,am_clip,1))
+                return;
         }
-      player->message = GOTCLIP; // Ty 03/22/98 - externalized
-      break;
+        player->message = D_TEXT(GOTCLIP); // Ty 03/22/98 - externalized
+        break;
 
     case SPR_AMMO:
-      if (!P_GiveAmmo (player, am_clip,5))
-        return;
-      player->message = GOTCLIPBOX; // Ty 03/22/98 - externalized
-      break;
+        if (!P_GiveAmmo (player, am_clip,5))
+            return;
+        player->message = D_TEXT(GOTCLIPBOX); // Ty 03/22/98 - externalized
+        break;
 
     case SPR_ROCK:
-      if (!P_GiveAmmo (player, am_misl,1))
-        return;
-      player->message = GOTROCKET; // Ty 03/22/98 - externalized
-      break;
+        if (!P_GiveAmmo (player, am_misl,1))
+            return;
+        player->message = D_TEXT(GOTROCKET); // Ty 03/22/98 - externalized
+        break;
 
     case SPR_BROK:
-      if (!P_GiveAmmo (player, am_misl,5))
-        return;
-      player->message = GOTROCKBOX; // Ty 03/22/98 - externalized
-      break;
+        if (!P_GiveAmmo (player, am_misl,5))
+            return;
+        player->message = D_TEXT(GOTROCKBOX); // Ty 03/22/98 - externalized
+        break;
 
     case SPR_CELL:
-      if (!P_GiveAmmo (player, am_cell,1))
-        return;
-      player->message = GOTCELL; // Ty 03/22/98 - externalized
-      break;
+        if (!P_GiveAmmo (player, am_cell,1))
+            return;
+        player->message = D_TEXT(GOTCELL); // Ty 03/22/98 - externalized
+        break;
 
     case SPR_CELP:
-      if (!P_GiveAmmo (player, am_cell,5))
-        return;
-      player->message = GOTCELLBOX; // Ty 03/22/98 - externalized
-      break;
+        if (!P_GiveAmmo (player, am_cell,5))
+            return;
+        player->message = D_TEXT(GOTCELLBOX); // Ty 03/22/98 - externalized
+        break;
 
     case SPR_SHEL:
-      if (!P_GiveAmmo (player, am_shell,1))
-        return;
-      player->message = GOTSHELLS; // Ty 03/22/98 - externalized
-      break;
+        if (!P_GiveAmmo (player, am_shell,1))
+            return;
+        player->message = D_TEXT(GOTSHELLS); // Ty 03/22/98 - externalized
+        break;
 
     case SPR_SBOX:
-      if (!P_GiveAmmo (player, am_shell,5))
-        return;
-      player->message = GOTSHELLBOX; // Ty 03/22/98 - externalized
-      break;
+        if (!P_GiveAmmo (player, am_shell,5))
+            return;
+        player->message = D_TEXT(GOTSHELLBOX); // Ty 03/22/98 - externalized
+        break;
 
     case SPR_BPAK:
-      if (!player->backpack)
+        if (!player->backpack)
         {
-          for (i=0 ; i<NUMAMMO ; i++)
-            player->maxammo[i] *= 2;
-          player->backpack = true;
+            for (i=0 ; i<NUMAMMO ; i++)
+                player->maxammo[i] *= 2;
+            player->backpack = true;
         }
-      for (i=0 ; i<NUMAMMO ; i++)
-        P_GiveAmmo (player, i, 1);
-      player->message = GOTBACKPACK; // Ty 03/22/98 - externalized
-      break;
+        for (i=0 ; i<NUMAMMO ; i++)
+            P_GiveAmmo (player, i, 1);
+        player->message = D_TEXT(GOTBACKPACK); // Ty 03/22/98 - externalized
+        break;
 
         // weapons
     case SPR_BFUG:
-      if (!P_GiveWeapon (player, wp_bfg, false) )
-        return;
-      player->message = GOTBFG9000; // Ty 03/22/98 - externalized
-      sound = sfx_wpnup;
-      break;
+        if (!P_GiveWeapon (player, wp_bfg, false) )
+            return;
+        player->message = D_TEXT(GOTBFG9000); // Ty 03/22/98 - externalized
+        sound = sfx_wpnup;
+        break;
 
     case SPR_MGUN:
-      if (!P_GiveWeapon (player, wp_chaingun, (special->flags&MF_DROPPED)!=0) )
-        return;
-      player->message = GOTCHAINGUN; // Ty 03/22/98 - externalized
-      sound = sfx_wpnup;
-      break;
+        if (!P_GiveWeapon (player, wp_chaingun, (special->flags&MF_DROPPED)!=0) )
+            return;
+        player->message = D_TEXT(GOTCHAINGUN); // Ty 03/22/98 - externalized
+        sound = sfx_wpnup;
+        break;
 
     case SPR_CSAW:
-      if (!P_GiveWeapon (player, wp_chainsaw, false) )
-        return;
-      player->message = GOTCHAINSAW; // Ty 03/22/98 - externalized
-      sound = sfx_wpnup;
-      break;
+        if (!P_GiveWeapon (player, wp_chainsaw, false) )
+            return;
+        player->message = D_TEXT(GOTCHAINSAW); // Ty 03/22/98 - externalized
+        sound = sfx_wpnup;
+        break;
 
     case SPR_LAUN:
-      if (!P_GiveWeapon (player, wp_missile, false) )
-        return;
-      player->message = GOTLAUNCHER; // Ty 03/22/98 - externalized
-      sound = sfx_wpnup;
-      break;
+        if (!P_GiveWeapon (player, wp_missile, false) )
+            return;
+        player->message = D_TEXT(GOTLAUNCHER); // Ty 03/22/98 - externalized
+        sound = sfx_wpnup;
+        break;
 
     case SPR_PLAS:
-      if (!P_GiveWeapon (player, wp_plasma, false) )
-        return;
-      player->message = GOTPLASMA; // Ty 03/22/98 - externalized
-      sound = sfx_wpnup;
-      break;
+        if (!P_GiveWeapon (player, wp_plasma, false) )
+            return;
+        player->message = D_TEXT(GOTPLASMA); // Ty 03/22/98 - externalized
+        sound = sfx_wpnup;
+        break;
 
     case SPR_SHOT:
-      if (!P_GiveWeapon (player, wp_shotgun, (special->flags&MF_DROPPED)!=0 ) )
-        return;
-      player->message = GOTSHOTGUN; // Ty 03/22/98 - externalized
-      sound = sfx_wpnup;
-      break;
+        if (!P_GiveWeapon (player, wp_shotgun, (special->flags&MF_DROPPED)!=0 ) )
+            return;
+        player->message = D_TEXT(GOTSHOTGUN); // Ty 03/22/98 - externalized
+        sound = sfx_wpnup;
+        break;
 
     case SPR_SGN2:
-      if (!P_GiveWeapon(player, wp_supershotgun, (special->flags&MF_DROPPED)!=0))
-        return;
-      player->message = GOTSHOTGUN2; // Ty 03/22/98 - externalized
-      sound = sfx_wpnup;
-      break;
+        if (!P_GiveWeapon(player, wp_supershotgun, (special->flags&MF_DROPPED)!=0))
+            return;
+        player->message = D_TEXT(GOTSHOTGUN2); // Ty 03/22/98 - externalized
+        sound = sfx_wpnup;
+        break;
 
     default:
-      I_Error ("P_SpecialThing: Unknown gettable thing");
+        I_Error ("P_SpecialThing: Unknown gettable thing");
     }
 
-  if (special->flags & MF_COUNTITEM)
-    player->itemcount++;
-  P_RemoveMobj (special);
-  player->bonuscount += BONUSADD;
+    if (special->flags & MF_COUNTITEM)
+        player->itemcount++;
+    P_RemoveMobj (special);
+    player->bonuscount += BONUSADD;
 
-  /* cph 20028/10 - for old-school DM addicts, allow old behavior
+    /* cph 20028/10 - for old-school DM addicts, allow old behavior
    * where only consoleplayer's pickup sounds are heard */
-  // displayplayer, not consoleplayer, for viewing multiplayer demos
-  if (player == &_g->player)
-    S_StartSound (player->mo, sound | PICKUP_SOUND);   // killough 4/25/98
+    // displayplayer, not consoleplayer, for viewing multiplayer demos
+    if (player == &_g->player)
+        S_StartSound (player->mo, sound | PICKUP_SOUND);   // killough 4/25/98
 }
 
 //
@@ -588,88 +553,77 @@ void P_TouchSpecialThing(mobj_t *special, mobj_t *toucher)
 // killough 11/98: make static
 static void P_KillMobj(mobj_t *source, mobj_t *target)
 {
-  mobjtype_t item;
-  mobj_t     *mo;
+    mobjtype_t item;
+    mobj_t     *mo;
 
-  target->flags &= ~(MF_SHOOTABLE|MF_FLOAT|MF_SKULLFLY);
+    target->flags &= ~(MF_SHOOTABLE|MF_FLOAT|MF_SKULLFLY);
 
-  if (target->type != MT_SKULL)
-    target->flags &= ~MF_NOGRAVITY;
+    if (target->type != MT_SKULL)
+        target->flags &= ~MF_NOGRAVITY;
 
-  target->flags |= MF_CORPSE|MF_DROPOFF;
-  target->height >>= 2;
+    target->flags |= MF_CORPSE|MF_DROPOFF;
+    target->height >>= 2;
 
-
-  if (!((target->flags ^ MF_COUNTKILL) & (MF_FRIEND | MF_COUNTKILL)))
-    _g->totallive--;
-
-  if (source && P_MobjIsPlayer(source))
+    if (source && P_MobjIsPlayer(source))
     {
-      // count for intermission
-      if (target->flags & MF_COUNTKILL)
-        P_MobjIsPlayer(source)->killcount++;
+        // count for intermission
+        if (target->flags & MF_COUNTKILL)
+            P_MobjIsPlayer(source)->killcount++;
     }
-  else if (target->flags & MF_COUNTKILL)
-  { /* Add to kills tally */
+    else if (target->flags & MF_COUNTKILL)
+    { /* Add to kills tally */
 
-      // count all monster deaths,
-      // even those caused by other monsters
-      _g->player.killcount++;
+        // count all monster deaths,
+        // even those caused by other monsters
+        _g->player.killcount++;
 
-  }
-
-  if (P_MobjIsPlayer(target))
-    {
-      target->flags &= ~MF_SOLID;
-      _g->player.playerstate = PST_DEAD;
-      P_DropWeapon (&_g->player);
-
-      if (_g->automapmode & am_active)
-        AM_Stop();    // don't die in auto map; switch view prior to dying
     }
 
-  if (target->health < -mobjinfo[target->type].spawnhealth && mobjinfo[target->type].xdeathstate)
-    P_SetMobjState (target, mobjinfo[target->type].xdeathstate);
-  else
-    P_SetMobjState (target, mobjinfo[target->type].deathstate);
+    if (P_MobjIsPlayer(target))
+    {
+        target->flags &= ~MF_SOLID;
+        _g->player.playerstate = PST_DEAD;
+        P_DropWeapon (&_g->player);
 
-  target->tics -= P_Random()&3;
+        if (_g->automapmode & am_active)
+            AM_Stop();    // don't die in auto map; switch view prior to dying
+    }
 
-  if (target->tics < 1)
-    target->tics = 1;
+    if (target->health < -mobjinfo[target->type].spawnhealth && mobjinfo[target->type].xdeathstate)
+        P_SetMobjState (target, mobjinfo[target->type].xdeathstate);
+    else
+        P_SetMobjState (target, mobjinfo[target->type].deathstate);
 
-  // Drop stuff.
-  // This determines the kind of object spawned
-  // during the death frame of a thing.
+    target->tics -= P_Random()&3;
 
-  if( (_g->player.cheats & CF_ENEMY_ROCKETS) && (target->type >= MT_POSSESSED) && (target->type <= MT_KEEN) )
-  {
-    item = MT_MISC27; //Everyone drops a rocket launcher.
-  }
-  else
-  {
-      switch (target->type)
-      {
-      case MT_WOLFSS:
-      case MT_POSSESSED:
-          item = MT_CLIP;
-          break;
+    if (target->tics < 1)
+        target->tics = 1;
 
-      case MT_SHOTGUY:
-          item = MT_SHOTGUN;
-          break;
+    // Drop stuff.
+    // This determines the kind of object spawned
+    // during the death frame of a thing.
 
-      case MT_CHAINGUY:
-          item = MT_CHAINGUN;
-          break;
+    switch (target->type)
+    {
+    case MT_WOLFSS:
+    case MT_POSSESSED:
+        item = MT_CLIP;
+        break;
 
-      default:
-          return;
-      }
-  }
+    case MT_SHOTGUY:
+        item = MT_SHOTGUN;
+        break;
 
-  mo = P_SpawnMobj (target->x,target->y,ONFLOORZ, item);
-  mo->flags |= MF_DROPPED;    // special versions of items
+    case MT_CHAINGUY:
+        item = MT_CHAINGUN;
+        break;
+
+    default:
+        return;
+    }
+
+    mo = P_SpawnMobj (target->x,target->y,ONFLOORZ, item);
+    mo->flags |= MF_DROPPED;    // special versions of items
 }
 
 //
@@ -686,119 +640,115 @@ static void P_KillMobj(mobj_t *source, mobj_t *target)
 
 void P_DamageMobj(mobj_t *target,mobj_t *inflictor, mobj_t *source, int damage)
 {
-  player_t *player;
+    player_t *player;
 
-  /* killough 8/31/98: allow bouncers to take damage */
-  if (!(target->flags & (MF_SHOOTABLE)))
-    return; // shouldn't happen...
+    /* killough 8/31/98: allow bouncers to take damage */
+    if (!(target->flags & (MF_SHOOTABLE)))
+        return; // shouldn't happen...
 
-  if (target->health <= 0)
-    return;
-
-  if (target->flags & MF_SKULLFLY)
-    target->momx = target->momy = target->momz = 0;
-
-  player = P_MobjIsPlayer(target);
-  if (player && _g->gameskill == sk_baby)
-    damage >>= 1;   // take half damage in trainer mode
-
-  // Some close combat weapons should not
-  // inflict thrust and push the victim out of reach,
-  // thus kick away unless using the chainsaw.
-
-  if (inflictor && !(target->flags & MF_NOCLIP) &&
-      (!source || !P_MobjIsPlayer(source) ||
-       P_MobjIsPlayer(source)->readyweapon != wp_chainsaw))
-    {
-      unsigned ang = R_PointToAngle2 (inflictor->x, inflictor->y,
-                                      target->x,    target->y);
-
-      fixed_t thrust = damage*(FRACUNIT>>3)*100/mobjinfo[target->type].mass;
-
-      // make fall forwards sometimes
-      if ( damage < 40 && damage > target->health
-           && target->z - inflictor->z > 64*FRACUNIT
-           && P_Random() & 1)
-        {
-          ang += ANG180;
-          thrust *= 4;
-        }
-
-      ang >>= ANGLETOFINESHIFT;
-      target->momx += FixedMul (thrust, finecosine[ang]);
-      target->momy += FixedMul (thrust, finesine[ang]);
-    }
-
-  // player specific
-  if (player)
-    {
-      // end of game hell hack
-      if (target->subsector->sector->special == 11 && damage >= target->health)
-        damage = target->health - 1;
-
-      // Below certain threshold,
-      // ignore damage in GOD mode, or with INVUL power.
-      // killough 3/26/98: make god mode 100% god mode in non-compat mode
-
-      if ((damage < 1000 || ((player->cheats&CF_GODMODE))) &&
-          (player->cheats&CF_GODMODE || player->powers[pw_invulnerability]))
+    if (target->health <= 0)
         return;
 
-      if (player->armortype)
+    if (target->flags & MF_SKULLFLY)
+        target->momx = target->momy = target->momz = 0;
+
+    player = P_MobjIsPlayer(target);
+    if (player && _g->gameskill == sk_baby)
+        damage >>= 1;   // take half damage in trainer mode
+
+    // Some close combat weapons should not
+    // inflict thrust and push the victim out of reach,
+    // thus kick away unless using the chainsaw.
+
+    if (inflictor && !(target->flags & MF_NOCLIP) &&
+            (!source || !P_MobjIsPlayer(source) ||
+             P_MobjIsPlayer(source)->readyweapon != wp_chainsaw))
+    {
+        unsigned ang = R_PointToAngle2 (inflictor->x, inflictor->y,
+                                        target->x,    target->y);
+
+        fixed_t thrust = damage*(FRACUNIT>>3)*100/mobjinfo[target->type].mass;
+
+        // make fall forwards sometimes
+        if ( damage < 40 && damage > target->health
+             && target->z - inflictor->z > 64*FRACUNIT
+             && P_Random() & 1)
         {
-          int saved = player->armortype == 1 ? damage/3 : damage/2;
-          if (player->armorpoints <= saved)
-            {
-              // armor is used up
-              saved = player->armorpoints;
-              player->armortype = 0;
-            }
-          player->armorpoints -= saved;
-          damage -= saved;
+            ang += ANG180;
+            thrust *= 4;
         }
 
-      player->health -= damage;       // mirror mobj health here for Dave
-      if (player->health < 0)
-        player->health = 0;
-
-      player->attacker = source;
-      player->damagecount += damage;  // add damage after armor / invuln
-
-      if (player->damagecount > 100)
-        player->damagecount = 100;  // teleport stomp does 10k points...
+        ang >>= ANGLETOFINESHIFT;
+        target->momx += FixedMul (thrust, finecosine[ang]);
+        target->momy += FixedMul (thrust, finesine[ang]);
     }
 
-  // do the damage
-  target->health -= damage;
-  if (target->health <= 0)
+    // player specific
+    if (player)
     {
-      P_KillMobj (source, target);
-      return;
+        // end of game hell hack
+        if (target->sector->special == 11 && damage >= target->health)
+            damage = target->health - 1;
+
+        // Below certain threshold,
+        // ignore damage in GOD mode, or with INVUL power.
+        // killough 3/26/98: make god mode 100% god mode in non-compat mode
+
+        if ((damage < 1000 || ((player->cheats&CF_GODMODE))) &&
+                (player->cheats&CF_GODMODE || player->powers[pw_invulnerability]))
+            return;
+
+        if (player->armortype)
+        {
+            int saved = player->armortype == 1 ? damage/3 : damage/2;
+            if (player->armorpoints <= saved)
+            {
+                // armor is used up
+                saved = player->armorpoints;
+                player->armortype = 0;
+            }
+            player->armorpoints -= saved;
+            damage -= saved;
+        }
+
+        player->health -= damage;       // mirror mobj health here for Dave
+        if (player->health < 0)
+            player->health = 0;
+
+        player->attacker = source;
+        player->damagecount += damage;  // add damage after armor / invuln
+
+        if (player->damagecount > 100)
+            player->damagecount = 100;  // teleport stomp does 10k points...
     }
 
-  if (P_Random () < mobjinfo[target->type].painchance &&
-      !(target->flags & MF_SKULLFLY))
-  {
-    /* Changed for the JT5295 port: the flag first, as Doom; Boom sets it at the end, and not always. */
-    target->flags |= MF_JUSTHIT;    // fight back!
-
-    P_SetMobjState(target, mobjinfo[target->type].painstate);
-  }
-
-  target->reactiontime = 0;           // we're awake now...
-
-  /* killough 9/9/98: cleaned up, made more consistent: */
-
-  if (source && source != target && source->type != MT_VILE &&
-      (!target->threshold || target->type == MT_VILE))
+    // do the damage
+    target->health -= damage;
+    if (target->health <= 0)
     {
-      /* if not intent on another player, chase after this one
-       */
+        P_KillMobj (source, target);
+        return;
+    }
 
-      P_SetTarget(&target->target, source);       // killough 11/98
-      target->threshold = BASETHRESHOLD;
-      if (target->state == &states[mobjinfo[target->type].spawnstate]
-          && mobjinfo[target->type].seestate != S_NULL)
-        P_SetMobjState (target, mobjinfo[target->type].seestate);
+    if (P_Random () < mobjinfo[target->type].painchance &&
+            !(target->flags & MF_SKULLFLY))
+    {
+        target->flags |= MF_JUSTHIT;    // fight back!
+
+        P_SetMobjState(target, mobjinfo[target->type].painstate);
+    }
+
+    target->reactiontime = 0;           // we're awake now...
+
+    /* killough 9/9/98: cleaned up, made more consistent: */
+
+    if (source && source != target && source->type != MT_VILE &&
+            (!target->threshold || target->type == MT_VILE))
+    {
+        P_SetTarget(&target->target, source);       // killough 11/98
+        target->threshold = BASETHRESHOLD;
+        if (target->state == &states[mobjinfo[target->type].spawnstate]
+                && mobjinfo[target->type].seestate != S_NULL)
+            P_SetMobjState (target, mobjinfo[target->type].seestate);
     }
 }

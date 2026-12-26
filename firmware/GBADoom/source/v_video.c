@@ -36,9 +36,6 @@
  */
 
 #include "doomdef.h"
-#include "r_main.h"
-#include "r_draw.h"
-#include "m_bbox.h"
 #include "w_wad.h"   /* needed for color translation lump lookup */
 #include "v_video.h"
 #include "i_video.h"
@@ -46,6 +43,7 @@
 
 #include "global_data.h"
 #include "gba_functions.h"
+#include "doom_iwad.h"
 
 /*
  * V_DrawBackground tiles a 64x64 patch over the entire screen, providing the
@@ -181,43 +179,77 @@ void V_DrawPatch(int x, int y, int scrn, const patch_t* patch)
 // static inline; other compilers have different behaviour.
 // This inline is _only_ for the function below
 
-void V_DrawNumPatch(int x, int y, int scrn, int lump,
-         int cm, enum patch_translation_e flags)
+void V_DrawNumPatch(int x, int y, int scrn, int lump)
 {
     V_DrawPatch(x, y, scrn, W_CacheLumpNum(lump));
+}
+
+//
+// V_DrawRawStrip
+//
+// One DMA per row: a whole screen in one would hold off the VBlank
+// interrupt that restarts the sound DMA for longer than mix_out's padding.
+//
+void V_DrawRawStrip(const byte* pic, int width, int x)
+{
+    unsigned short* dest = _g->screens[0].data;
+    const byte* src = pic + x;
+
+    for(int y = 0; y < RAWPAGE_HEIGHT; y++, src += width, dest += SCREENPITCH)
+    {
+        if(!(x & 1))
+        {
+            BlockCopy16(dest, src, RAWPAGE_WIDTH);
+        }
+        else
+        {
+            //The screen takes 16 bit writes and the row starts mid halfword,
+            //so put each pair of pixels together from the halfwords either side.
+            const unsigned short* s = (const unsigned short*)(src - 1);
+            unsigned int prev = *s++;
+
+            for(int i = 0; i < RAWPAGE_WIDTH / 2; i++)
+            {
+                const unsigned int next = *s++;
+
+                dest[i] = (prev >> 8) | (next << 8);
+                prev = next;
+            }
+        }
+    }
+}
+
+void V_DrawRawPage(int lump)
+{
+    if(W_LumpLength(lump) != RAWPAGE_WIDTH * RAWPAGE_HEIGHT)
+        I_Error("V_DrawRawPage: %.8s is not a GbaWadUtil page", W_GetNameForNum(lump));
+
+    V_DrawRawStrip(W_CacheLumpNum(lump), RAWPAGE_WIDTH, 0);
 }
 
 //
 // V_SetPalette
 //
 // CPhipps - New function to set the palette to palette number pal.
-// Handles loading of PLAYPAL and calls I_SetPalette
+// Calls I_SetPalette with a palette of the current gamma level's GBAPAL
 
 void V_SetPalette(int pal)
 {
-	I_SetPalette(pal);
+    I_SetPalette(pal);
 }
 
-//Colour corrected PLAYPAL lumps ~ Kippykip
-/* Changed for the JT5295 port: the trimmed WAD (tools/wad_trim.py) keeps PLAYPAL and PLAYPAL1 only. */
-#ifndef MAX_PALETTE_LUMP
-#define MAX_PALETTE_LUMP 1
-#endif
+//Select the GBAPAL palettes for a gamma level (Doom's gammatable,
+//applied by GbaWadUtil).
 void V_SetPalLump(int index)
 {
     if(index < 0)
         index = 0;
-    else if(index > MAX_PALETTE_LUMP)
-        index = MAX_PALETTE_LUMP;
+    else if(index > GBAPAL_GAMMA_LEVELS-1)
+        index = GBAPAL_GAMMA_LEVELS-1;
 
-    char lumpName[9] = "PLAYPAL0";
+    const unsigned short* gbapal = (const unsigned short*)W_CacheLumpName("GBAPAL");
 
-    if(index == 0)
-        lumpName[7] = 0;
-    else
-        lumpName[7] = '0' + index;
-
-    _g->pallete_lump = W_CacheLumpName(lumpName);
+    _g->pallete_lump = gbapal + index * GBAPAL_PALETTES * GBAPAL_COLOURS;
 }
 
 //
@@ -237,78 +269,106 @@ void V_FillRect(int x, int y, int width, int height, byte colour)
     }
 }
 
-
-
-static void V_PlotPixel(int x, int y, int color)
+// Write one byte of a VRAM halfword (VRAM can't take byte writes).
+// volatile, so GCC can't narrow the halfword store to strb.
+static inline void V_PlotPixel(byte* p, unsigned int color)
 {
-    byte* fb = (byte*)_g->screens[0].data;
+    volatile unsigned short* d = (volatile unsigned short*)((uintptr_t)p & ~1);
 
-    byte* dest = &fb[(ScreenYToOffset(y) << 1) + x];
-
-    //The GBA must write in 16bits.
-    if((unsigned int)dest & 1)
-    {
-        //Odd addreses, we combine existing pixel with new one.
-        unsigned short* dest16 = (unsigned short*)(dest - 1);
-
-        unsigned short old = *dest16;
-
-        *dest16 = (old & 0xff) | (color << 8);
-    }
+    if ((uintptr_t)p & 1)
+        *d = (*d & 0x00ff) | (color << 8);
     else
-    {
-        unsigned short* dest16 = (unsigned short*)dest;
-
-        unsigned short old = *dest16;
-
-        *dest16 = ((color & 0xff) | (old & 0xff00));
-    }
+        *d = (*d & 0xff00) | color;
 }
 
 //
-// WRAP_V_DrawLine()
+// V_DrawLine()
 //
 // Draw a line in the frame buffer.
-// Classic Bresenham w/ whatever optimizations needed for speed
+// Bresenham, stepping a pointer, with one loop for lines that are mostly
+// horizontal and one for mostly vertical. Draws the same pixels as the
+// general form (err = dx - dy, step x if 2err >= -dy, y if 2err <= dx),
+// in which the major axis steps every pixel.
 //
 // Passed the frame coordinates of line, and the color to be drawn
 // Returns nothing
 //
 void V_DrawLine(fline_t* fl, int color)
 {
-    int x0 = fl->a.x;
-    int x1 = fl->b.x;
+    const int dx = D_abs(fl->b.x - fl->a.x);
+    const int dy = D_abs(fl->b.y - fl->a.y);
 
-    int y0 = fl->a.y;
-    int y1 = fl->b.y;
+    const int sx = fl->a.x < fl->b.x ? 1 : -1;
+    const int sy = fl->a.y < fl->b.y ? (SCREENPITCH*2) : -(SCREENPITCH*2);
 
-    int dx =  D_abs(x1-x0);
-    int sx = x0<x1 ? 1 : -1;
+    byte* p = (byte*)_g->screens[0].data + (ScreenYToOffset(fl->a.y) << 1) + fl->a.x;
 
-    int dy = -D_abs(y1-y0);
-    int sy = y0<y1 ? 1 : -1;
+    int err = dx - dy;
 
-    int err = dx + dy;
+    color &= 0xff;
 
-    while(true)
+    if (dx >= dy)
     {
-        V_PlotPixel(x0, y0, color);
+        // Two pixels in one halfword on the same row are one write with no
+        // read: the first of a pair is even going right, odd going left.
+        const unsigned int pair = color | (color << 8);
+        const uintptr_t first = sx < 0;
 
-        if (x0==x1 && y0==y1)
-            break;
+        int n = dx;
 
-        int e2 = 2*err;
-
-        if (e2 >= dy)
+        for (;;)
         {
-            err += dy;
-            x0 += sx;
+            int e2 = 2*err;
+
+            if (n && e2 > dx && ((uintptr_t)p & 1) == first)
+            {
+                *(volatile unsigned short*)((uintptr_t)p & ~1) = pair;
+
+                p += sx;
+                err -= dy;
+                n--;
+
+                e2 = 2*err;
+            }
+            else
+                V_PlotPixel(p, color);
+
+            if (!n)
+                break;
+
+            p += sx;
+            err -= dy;
+            n--;
+
+            if (e2 <= dx)
+            {
+                err += dx;
+                p += sy;
+            }
         }
+    }
+    else
+    {
+        int n = dy;
 
-        if (e2 <= dx)
+        for (;;)
         {
+            V_PlotPixel(p, color);
+
+            if (!n)
+                break;
+
+            const int e2 = 2*err;
+
+            p += sy;
             err += dx;
-            y0 += sy;
+            n--;
+
+            if (e2 >= -dy)
+            {
+                err -= dy;
+                p += sx;
+            }
         }
     }
 }

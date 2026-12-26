@@ -33,6 +33,7 @@
  */
 
 // use config.h if autoconf made one -- josh
+#include <ctype.h>
 #ifdef HAVE_CONFIG_H
 #include "config.h"
 #endif
@@ -40,22 +41,12 @@
 #include <unistd.h>
 #endif
 
+#include <string.h>
 #include <fcntl.h>
-
-#include "doomstat.h"
-#include "d_net.h"
 #include "doomtype.h"
-#include "i_system.h"
-
 #include "doom_iwad.h"
-
-#ifdef __GNUG__
-#pragma implementation "w_wad.h"
-#endif
 #include "w_wad.h"
 #include "lprintf.h"
-
-#include "global_data.h"
 
 //
 // GLOBALS
@@ -106,24 +97,15 @@ void ExtractFileBase (const char *path, char *dest)
 // proff - changed using pointer to wadfile_info_t
 static void W_AddFile()
 {
-    const wadinfo_t* header;
+    const wadinfo_t* header = (const wadinfo_t*)&doom_iwad[0];
 
-    if(doom_iwad_len > 0)
-    {
-        header = (wadinfo_t*)&doom_iwad[0];
-
-        if (strncmp(header->identification,"IWAD",4))
-            I_Error("W_AddFile: Wad file doesn't have IWAD id");
-    }
+    if (doom_iwad_len < sizeof(wadinfo_t) || strncmp(header->identification,"IWAD",4))
+        I_Error("W_AddFile: Wad file doesn't have IWAD id");
 }
 
 //Return -1 if not found.
-//Set lump ptr if found.
-
-//Note: This must NOT be PUREFUNC. It writes through the *lump out parameter,
-//which a pure function is not allowed to do. With pure the compiler tail calls
-//it from W_CheckNumForName() and releases that frame first, so the write to
-//*lump lands on the already freed stack slot holding the return address.
+//Pure, so it must not write anything: with an out pointer GCC tail called it
+//with the address of a dead local, which overwrote a saved register.
 
 static unsigned int LumpHash(const char* name)
 {
@@ -133,24 +115,18 @@ static unsigned int LumpHash(const char* name)
     return (h ^ (h >> 8)) & 255;
 }
 
-static int FindLumpByName(const char* name, const filelump_t** lump)
+static int FindLumpByName(const char* name)
 {
-    const wadinfo_t* header;
-    const filelump_t  *fileinfo;
+    const wadinfo_t* header = (const wadinfo_t*)&doom_iwad[0];
+    const filelump_t* fileinfo = (const filelump_t*)&doom_iwad[header->infotableofs];
 
-    if(doom_iwad_len > 0)
-    {
-        header = (const wadinfo_t*)&doom_iwad[0];
-
-        fileinfo = (filelump_t*)&doom_iwad[header->infotableofs];
-
-        int_64_t nameint = 0;
-        strncpy((char*)&nameint, name, 8);
+    int_64_t nameint = 0;
+    strncpy((char*)&nameint, name, 8);
 
         /* Changed for the JT5295 port: the names are indexed (the port's directory keeps its names and order when another map is loaded).
          * Going through all of them took seconds at the start of a map. As before, the last of several with one name is found. */
         static short first[256], next[2048];
-        static boolean indexed;
+        static bool indexed;
         if(header->numlumps > 2048)
             I_Error("W_Init: too many lumps");
         if(!indexed)
@@ -166,49 +142,33 @@ static int FindLumpByName(const char* name, const filelump_t** lump)
         }
 
         for(int i = first[LumpHash((const char*)&nameint)]; i >= 0; i = next[i])
-        {
-            //This is a bit naughty with alignment.
-            //For x86 doesn't matter because unaligned loads
-            //are fine.
-            //On ARM, unaligned loads are not fine but since it
-            //doesn't have a 64bit load, the compiler will generate
-            //32 bit loads. These vars are 32 aligned.
+    {
+        //This is a bit naughty with alignment.
+        //For x86 doesn't matter because unaligned loads
+        //are fine.
+        //On ARM, unaligned loads are not fine but since it
+        //doesn't have a 64bit load, the compiler will generate
+        //32 bit loads. These vars are 32 aligned.
 
-            int_64_t nameint2 = *(int_64_t*)fileinfo[i].name;
+        int_64_t nameint2 = *(int_64_t*)fileinfo[i].name;
 
-            if(nameint == nameint2)
-            {
-                *lump = &fileinfo[i];
-                return i;
-            }
-        }
+        if(nameint == nameint2)
+            return i;
     }
 
-    *lump = NULL;
     return -1;
 }
 
 static const filelump_t* PUREFUNC FindLumpByNum(int num)
 {
-    const wadinfo_t* header;
-    const filelump_t  *fileinfo;
+    const wadinfo_t* header = (const wadinfo_t*)&doom_iwad[0];
 
-    if(num < 0)
+    if(num < 0 || num >= header->numlumps)
         return NULL;
 
-    if(doom_iwad_len > 0)
-    {
-        header = (const wadinfo_t*)&doom_iwad[0];
+    const filelump_t* fileinfo = (const filelump_t*)&doom_iwad[header->infotableofs];
 
-        if(num >= header->numlumps)
-            return NULL;
-
-        fileinfo = (const filelump_t*)&doom_iwad[header->infotableofs];
-
-        return &fileinfo[num];
-    }
-
-    return NULL;
+    return &fileinfo[num];
 }
 
 //
@@ -232,9 +192,7 @@ static const filelump_t* PUREFUNC FindLumpByNum(int num)
 
 int PUREFUNC W_CheckNumForName(const char *name)
 {
-    const filelump_t* lump = NULL;
-
-    return FindLumpByName(name, &lump);
+    return FindLumpByName(name);
 }
 
 // W_GetNumForName
@@ -300,7 +258,7 @@ int PUREFUNC W_LumpLength(int lump)
         return l->size;
     }
 
-    I_Error ("W_LumpLength: %i >= numlumps",lump);
+    I_Error ("W_LumpLength: %d >= numlumps",lump);
 
     return 0;
 }

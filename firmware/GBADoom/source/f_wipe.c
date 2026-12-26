@@ -39,16 +39,13 @@
 #include "config.h"
 #endif
 
-#include "z_zone.h"
 #include "doomdef.h"
-#include "i_video.h"
-#include "v_video.h"
+
 #include "m_random.h"
 #include "f_wipe.h"
-#include "global_data.h"
 #include "i_system_e32.h"
 
-extern short* wipe_y_lookup;
+#include "vram_spare.h"
 
 
 #ifdef GBA
@@ -73,7 +70,9 @@ int wipe_EndScreen(void)
 // 2021-08-08 next-hack: commented and modified to use the dual buffer.
 static int wipe_doMelt(int ticks)
 {
-    boolean done = true;
+    bool done = true;
+
+    short* const wipe_y_lookup = vram1_spare->wipe_y_lookup;
 
     unsigned short* backbuffer = I_GetBackBuffer();
     unsigned short* frontbuffer = I_GetFrontBuffer();
@@ -138,6 +137,8 @@ static int wipe_doMelt(int ticks)
 
 void wipe_initMelt()
 {
+    short* const wipe_y_lookup = vram1_spare->wipe_y_lookup;
+
     // setup initial column positions (y<0 => not ready to scroll yet)
     wipe_y_lookup[0] = -(M_Random() % 16);
     for (int i = 1; i < SCREENWIDTH; i++)

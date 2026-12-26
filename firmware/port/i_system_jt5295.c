@@ -52,7 +52,8 @@ void I_ClearWindow_e32(void)      { memset(framebuffer, 0, sizeof framebuffer); 
 /* ------------------------------------------------------------------ palette -> luma / chroma tables */
 
 static uint32_t palette[256];    /* as the screen's hardware takes it */
-static const byte *lut_source;
+static const unsigned short *lut_source;     /* GBAPAL: 5 bits a colour, red lowest */
+#define LEVEL(c, at) (((c) >> (at) & 31) << 3 | ((c) >> (at) & 31) >> 2)
 static uint8_t last;             /* the number of the colour nearest to that of 255 */
 
 /* The number of the palette's colour nearest to this one, but not 255 (see convert_view). */
@@ -61,19 +62,19 @@ uint8_t plat_nearest(int r, int g, int b)
     unsigned best = 0;
     int least = 1 << 30;
     for (unsigned i = 0; i < 255; i++) {
-        const int dr = lut_source[i * 3] - r, dg = lut_source[i * 3 + 1] - g, db = lut_source[i * 3 + 2] - b;
+        const int dr = LEVEL(lut_source[i], 0) - r, dg = LEVEL(lut_source[i], 5) - g, db = LEVEL(lut_source[i], 10) - b;
         const int d = dr * dr + dg * dg + db * db;
         if (d < least) { least = d; best = i; }
     }
     return (uint8_t)best;
 }
 
-void I_SetPallete_e32(const byte *pallete)
+void I_SetPallete_e32(const unsigned short *pallete)
 {
     if (!pallete) return;
     lut_source = pallete;
-    for (unsigned i = 0; i < 256; i++) palette[i] = PLATFORM_COLOUR(pallete[i * 3 + 0], pallete[i * 3 + 1], pallete[i * 3 + 2]);
-    last = plat_nearest(pallete[255 * 3], pallete[255 * 3 + 1], pallete[255 * 3 + 2]);
+    for (unsigned i = 0; i < 256; i++) palette[i] = PLATFORM_COLOUR(LEVEL(pallete[i], 0), LEVEL(pallete[i], 5), LEVEL(pallete[i], 10));
+    last = plat_nearest(LEVEL(pallete[255], 0), LEVEL(pallete[255], 5), LEVEL(pallete[255], 10));
 }
 
 #if DOOM_STATS
@@ -123,7 +124,7 @@ static void __attribute__((noinline, optimize("O2"))) convert_view(const uint16_
     }
 }
 
-void I_FinishUpdate_e32(const byte *srcBuffer, const byte *pallete, const unsigned int width, const unsigned int height)
+void I_FinishUpdate_e32(const byte *srcBuffer, const unsigned short *pallete, const unsigned int width, const unsigned int height)
 {
     if (!srcBuffer) return;
     if (pallete && pallete != lut_source) I_SetPallete_e32(pallete);

@@ -38,13 +38,13 @@
 #pragma interface
 #endif
 
-boolean I_StartDisplay(void);
+bool I_StartDisplay(void);
 void I_EndDisplay(void);
 int I_GetTime(void);     /* killough */
 
 /* cphipps - I_GetVersionString
- * Returns a version string in the given buffer
+ * Returns the version string
  */
-const char* I_GetVersionString(char* buf, size_t sz);
+const char* I_GetVersionString(void);
 
 #endif

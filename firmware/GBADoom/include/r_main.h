@@ -79,9 +79,6 @@ extern fixed_t  viewx, viewy, viewz;
 
 extern angle_t  viewangle;
 
-extern short *floorclip, *ceilingclip;
-
-extern const lighttable_t *fullcolormap;
 extern const lighttable_t *colormaps;
 extern const lighttable_t* fixedcolormap;
 
@@ -93,18 +90,21 @@ extern fixed_t   *textureheight; //needed for texture pegging (and TFE fix - kil
 extern short       *flattranslation;             // for global animation
 extern short       *texturetranslation;
 
+extern const byte* texcolpool;                  // 128 byte texture columns from COLPOOL
+extern const texrun_t* texcolruns;              // masked texture runs from COLRUNS
+
 extern fixed_t basexscale, baseyscale;
 
 extern fixed_t  viewcos, viewsin;
 
-extern boolean highDetail;
+extern bool highDetail;
 
 //
 // Utility functions.
 //
 
-angle_t R_PointToAngle2(fixed_t x1, fixed_t y1, fixed_t x2, fixed_t y2);
-subsector_t *R_PointInSubsector(fixed_t x, fixed_t y);
+angle_t R_PointToAngle2(const fixed_t x1, const fixed_t y1, fixed_t x2, fixed_t y2);
+sector_t *R_PointInSector(fixed_t x, fixed_t y);
 
 //
 // REFRESH - the actual rendering functions.

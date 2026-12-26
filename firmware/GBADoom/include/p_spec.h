@@ -49,6 +49,8 @@
 #define CEILSPEED   FRACUNIT
 #define CEILWAIT    150
 
+#define MAXCEILINGS 32
+
 // p_doors
 
 #define VDOORSPEED  (FRACUNIT*2)
@@ -59,12 +61,14 @@
 #define PLATWAIT    3
 #define PLATSPEED   FRACUNIT
 
+#define MAXPLATS 32
+
 // p_switch
 
 // 4 players, 4 buttons each at once, max.
 // killough 2/14/98: redefine in terms of MAXPLAYERS
 #define MAXBUTTONS    (MAXPLAYERS*4)
-#define MAXSWITCHES		50
+#define MAXSWITCHES        50
 
 
 // 1 second, in ticks.
@@ -538,7 +542,7 @@ typedef struct
   bwhere_e where;
   int   btexture;
   int   btimer;
-  degenmobj_t* soundorg;
+  const sector_t* soundsec;   // sector to play the button sound from
 
 } button_t;
 
@@ -601,19 +605,10 @@ typedef struct
   int count;
   plat_e status;
   plat_e oldstatus;
-  boolean crush;
+  bool crush;
   int tag;
   plattype_e type;
-
-  struct platlist *list;   // killough
 } plat_t;
-
-// New limit-free plat structure -- killough
-
-typedef struct platlist {
-  plat_t *plat;
-  struct platlist *next,**prev;
-} platlist_t;
 
 // p_ceilng
 
@@ -652,11 +647,11 @@ typedef struct
   fixed_t topheight;
   fixed_t speed;
   fixed_t oldspeed;
-  boolean crush;
+  bool crush;
 
   //jff 02/04/98 add these to support ceiling changers
   int newspecial;
-  int oldspecial; //jff 3/14/98 add to fix bug in change transfers
+  int oldsecret; //jff 3/14/98 add to fix bug in change transfers
   short texture;
 
   // 1 = up, 0 = waiting, -1 = down
@@ -665,13 +660,7 @@ typedef struct
   // ID
   int tag;
   int olddirection;
-  struct ceilinglist *list;   // jff 2/22/98 copied from killough's plats
 } ceiling_t;
-
-typedef struct ceilinglist {
-  ceiling_t *ceiling;
-  struct ceilinglist *next,**prev;
-} ceilinglist_t;
 
 // p_floor
 
@@ -679,11 +668,11 @@ typedef struct
 {
   thinker_t thinker;
   floor_e type;
-  boolean crush;
+  bool crush;
   sector_t* sector;
   int direction;
   int newspecial;
-  int oldspecial;   //jff 3/14/98 add to fix bug in change transfers
+  int oldsecret;   //jff 3/14/98 add to fix bug in change transfers
   short texture;
   fixed_t floordestheight;
   fixed_t speed;
@@ -747,7 +736,7 @@ typedef struct {
 //
 typedef struct
 {
-    boolean     istexture;
+    bool     istexture;
     short         picnum;
     short         basepic;
     short         numpics;
@@ -783,7 +772,7 @@ int twoSided
 ( int sector,
   int line );
 
-side_t* getSide
+const side_t* getSide
 ( int   currentSector,
   int   line,
   int   side );
@@ -849,18 +838,20 @@ sector_t* getNextSector
 int P_CheckTag
 (const line_t *line); // jff 2/27/98
 
-boolean P_CanUnlockGenDoor
+bool P_CanUnlockGenDoor
 ( const line_t* line,
   player_t* player);
 
-boolean P_SectorActive
+bool P_SectorActive
 ( special_e t,
   const sector_t* s );
 
-boolean P_IsSecret
+void P_StartSectorSound(const sector_t* sec, int sfx_id);
+
+bool P_IsSecret
 ( const sector_t *sec );
 
-boolean P_WasSecret
+bool P_WasSecret
 ( const sector_t *sec );
 
 void P_ChangeSwitchTexture
@@ -876,32 +867,32 @@ void P_ChangeSwitchTexture
 // p_lights
 
 void T_LightFlash
-( lightflash_t* flash );
+    (lightflash_t* flash , void *);
 
 void T_StrobeFlash
-( strobe_t* flash );
+    (strobe_t* flash , void *);
 
 // jff 8/8/98 add missing thinker for flicker
 void T_FireFlicker
-( fireflicker_t* flick );
+    (fireflicker_t* flick , void *);
 
 void T_Glow
-( glow_t* g );
+    (glow_t* g , void *);
 
 // p_plats
 
 void T_PlatRaise
-( plat_t* plat );
+    (plat_t* plat , void *);
 
 // p_doors
 
 void T_VerticalDoor
-( vldoor_t* door );
+    (vldoor_t* door , void *);
 
 // p_ceilng
 
 void T_MoveCeiling
-( ceiling_t* ceiling );
+    (ceiling_t* ceiling , void *);
 
 // p_floor
 
@@ -909,20 +900,20 @@ result_e T_MovePlane
 ( sector_t* sector,
   fixed_t speed,
   fixed_t dest,
-  boolean crush,
+  bool crush,
   int floorOrCeiling,
   int direction );
 
 void T_MoveFloor
-( floormove_t* floor );
+    (floormove_t* floor , void *);
 
 void T_MoveElevator
-( elevator_t* elevator );
+    (elevator_t* elevator , void *);
 
 // p_spec
 
 void T_Scroll
-( scroll_t * );      // killough 3/7/98: scroll effect thinker
+    (scroll_t * , void *);      // killough 3/7/98: scroll effect thinker
 
 ////////////////////////////////////////////////////////////////
 //
@@ -948,7 +939,7 @@ int EV_SilentLineTeleport
 ( const line_t* line,
   int side,
   mobj_t* thing,
-  boolean reverse);
+  bool reverse);
 
 // p_floor
 
@@ -1067,7 +1058,7 @@ void P_UpdateSpecials
 ( void );
 
 // when needed
-boolean P_UseSpecialLine
+bool P_UseSpecialLine
 ( mobj_t* thing,
   const line_t* line,
   int   side );
@@ -1117,8 +1108,7 @@ void P_SpawnDoorCloseIn30
 ( sector_t* sec );
 
 void P_SpawnDoorRaiseIn5Mins
-( sector_t* sec,
-  int secnum );
+( sector_t* sec);
 
 // p_ceilng
 

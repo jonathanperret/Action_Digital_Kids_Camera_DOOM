@@ -55,12 +55,11 @@ typedef int fixed_t;
  * killough 9/05/98: better code seems to be gotten from using inlined C
  */
 
-inline static int CONSTFUNC D_abs(fixed_t x)
+inline static int CONSTFUNC D_abs(const fixed_t x)
 {
-  fixed_t _t = (x),_s;
-  _s = _t >> (8*sizeof _t-1);
-  return (_t^_s)-_s;
+    return (x < 0) ? -x : x;
 }
+
 
 /*
  * Fixed Point Multiplication
@@ -110,7 +109,7 @@ inline static fixed_t CONSTFUNC FixedDiv(fixed_t a, fixed_t b)
  * (notice that the C standard for % does not guarantee this)
  */
 
-inline static fixed_t CONSTFUNC FixedMod(fixed_t a, fixed_t b)
+inline static fixed_t CONSTFUNC FixedMod(const fixed_t a, const fixed_t b)
 {
     if(!a)
         return 0;
@@ -124,34 +123,35 @@ inline static fixed_t CONSTFUNC FixedMod(fixed_t a, fixed_t b)
         return (a & (b-1));
 }
 
-/* Changed for the JT5295 port: a division, where there was a table of 256 KB. It gives the same numbers as the table did, all of them compared:
- * 2^32 / val to the nearest, from a 32-bit division (about 16 cycles), and the table's own answers for 0 and 1. */
+/* Changed for the JT5295 port: worked out, where there was a table: how far v goes down to be below 2^18. */
+inline static CONSTFUNC unsigned int ReciprocalShift(unsigned int v)
+{
+    return v >> 18 ? 14 - __builtin_clz(v) : 0;
+}
+
 //Approx Reciprocal of v
-inline static CONSTFUNC fixed_t FixedReciprocal(fixed_t v)
+inline static CONSTFUNC fixed_t FixedReciprocal(const fixed_t v)
 {
     unsigned int val = v < 0 ? -v : v;
 
-    unsigned int shift = 0;
+    const unsigned int shift = ReciprocalShift(val);
 
-    while(val > (1 << FRACBITS))
-    {
-        val = (val >> 1u);
-        shift++;
-    }
+    /* Changed for the JT5295 port: a division, where there was a table of 1 MB. The same numbers as the table's, all of them compared: 2^32 / v to the
+     * nearest, and at most 2^31 - 1. */
+    const unsigned int v2 = val >> shift;
+    unsigned int whole = v2 < 3u ? 0x7fffffffu : 0xffffffffu / v2;
 
-    unsigned int whole = val < 2u ? -val : 0xffffffffu / val;
-
-    if (val >= 2u && 2u * (0u - whole * val) >= val)
+    if (v2 >= 3u && 2u * (0u - whole * v2) >= v2)
         whole++;
 
-    fixed_t result = whole >> shift;
+    const fixed_t result = v2 ? (fixed_t)(whole >> shift) : 0;
 
     return v < 0 ? -result : result;
 }
 
 
 //Approx fixed point divide of a/b using reciprocal. -> a * (1/b).
-inline static CONSTFUNC fixed_t FixedApproxDiv(fixed_t a, fixed_t b)
+inline static CONSTFUNC fixed_t FixedApproxDiv(const fixed_t a, const fixed_t b)
 {
     return FixedMul(a, FixedReciprocal(b));
 }

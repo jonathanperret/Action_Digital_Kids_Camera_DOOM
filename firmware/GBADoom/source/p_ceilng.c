@@ -31,12 +31,11 @@
  *
  *-----------------------------------------------------------------------------*/
 
-#include "doomstat.h"
-#include "r_main.h"
 #include "p_spec.h"
 #include "p_tick.h"
 #include "s_sound.h"
 #include "sounds.h"
+#include "lprintf.h"
 
 #include "global_data.h"
 
@@ -58,7 +57,7 @@
 // jff 02/08/98 all cases with labels beginning with gen added to support
 // generalized line type behaviors.
 //
-void T_MoveCeiling (ceiling_t* ceiling)
+void T_MoveCeiling (ceiling_t* ceiling, void*)
 {
   result_e  res;
 
@@ -89,7 +88,7 @@ void T_MoveCeiling (ceiling_t* ceiling)
           case genSilentCrusher:
             break;
           default:
-            S_StartSound2(&ceiling->sector->soundorg,sfx_stnmov);
+            P_StartSectorSound(ceiling->sector, sfx_stnmov);
             break;
         }
       }
@@ -106,11 +105,11 @@ void T_MoveCeiling (ceiling_t* ceiling)
             break;
 
           // movers with texture change, change the texture then get removed
-          case genCeilingChgT:
+          case genCeilingChgT: [[fallthrough]];
           case genCeilingChg0:
             ceiling->sector->special = ceiling->newspecial;
             //jff 3/14/98 transfer old special field as well
-            ceiling->sector->oldspecial = ceiling->oldspecial;
+            ceiling->sector->oldsecret = ceiling->oldsecret; [[fallthrough]];
           case genCeilingChg:
             ceiling->sector->ceilingpic = ceiling->texture;
             P_RemoveActiveCeiling(ceiling);
@@ -118,10 +117,10 @@ void T_MoveCeiling (ceiling_t* ceiling)
 
           // crushers reverse direction at the top
           case silentCrushAndRaise:
-            S_StartSound2(&ceiling->sector->soundorg,sfx_pstop);
-          case genSilentCrusher:
-          case genCrusher:
-          case fastCrushAndRaise:
+            P_StartSectorSound(ceiling->sector, sfx_pstop); [[fallthrough]];
+          case genSilentCrusher: [[fallthrough]];
+          case genCrusher:  [[fallthrough]];
+          case fastCrushAndRaise:  [[fallthrough]];
           case crushAndRaise:
             ceiling->direction = -1;
             break;
@@ -153,7 +152,7 @@ void T_MoveCeiling (ceiling_t* ceiling)
           case genSilentCrusher:
             break;
           default:
-            S_StartSound2(&ceiling->sector->soundorg,sfx_stnmov);
+            P_StartSectorSound(ceiling->sector, sfx_stnmov);
         }
       }
 
@@ -174,9 +173,9 @@ void T_MoveCeiling (ceiling_t* ceiling)
           // make platform stop at bottom of all crusher strokes
           // except generalized ones, reset speed, start back up
           case silentCrushAndRaise:
-            S_StartSound2(&ceiling->sector->soundorg,sfx_pstop);
+            P_StartSectorSound(ceiling->sector, sfx_pstop); [[fallthrough]];
           case crushAndRaise:
-            ceiling->speed = CEILSPEED;
+            ceiling->speed = CEILSPEED; [[fallthrough]];
           case fastCrushAndRaise:
             ceiling->direction = 1;
             break;
@@ -187,7 +186,7 @@ void T_MoveCeiling (ceiling_t* ceiling)
           case genCeilingChg0:
             ceiling->sector->special = ceiling->newspecial;
             //jff add to fix bug in special transfers from changes
-            ceiling->sector->oldspecial = ceiling->oldspecial;
+            ceiling->sector->oldsecret = ceiling->oldsecret; [[fallthrough]];
           case genCeilingChg:
             ceiling->sector->ceilingpic = ceiling->texture;
             P_RemoveActiveCeiling(ceiling);
@@ -282,8 +281,8 @@ int EV_DoCeiling
     ceiling = Z_Malloc (sizeof(*ceiling), PU_LEVSPEC, 0);
     memset(ceiling, 0, sizeof(*ceiling));
     P_AddThinker (&ceiling->thinker);
-    sec->specialdata = ceiling;               //jff 2/22/98
-    ceiling->thinker.function = T_MoveCeiling;
+    sec->ceilingdata = ceiling;               //jff 2/22/98
+    ceiling->thinker.function = (think_t)T_MoveCeiling;
     ceiling->sector = sec;
     ceiling->crush = false;
 
@@ -301,7 +300,7 @@ int EV_DoCeiling
       case silentCrushAndRaise:
       case crushAndRaise:
         ceiling->crush = true;
-        ceiling->topheight = sec->ceilingheight;
+        ceiling->topheight = sec->ceilingheight; [[fallthrough]];
       case lowerAndCrush:
       case lowerToFloor:
         ceiling->bottomheight = sec->floorheight;
@@ -368,21 +367,20 @@ int EV_DoCeiling
 //jff 4/5/98 return if activated
 int P_ActivateInStasisCeiling(const line_t *line)
 {
-  ceilinglist_t *cl;
-  int rtn=0;
+    int rtn = 0;
 
-  for (cl=_g->activeceilings; cl; cl=cl->next)
-  {
-    ceiling_t *ceiling = cl->ceiling;
-    if (ceiling->tag == line->tag && ceiling->direction == 0)
+    for (int i = 0; i < MAXCEILINGS; i++)
     {
-      ceiling->direction = ceiling->olddirection;
-      ceiling->thinker.function = T_MoveCeiling;
-      //jff 4/5/98 return if activated
-      rtn=1;
+        if (_g->activeceilings[i] && _g->activeceilings[i]->tag == line->tag && _g->activeceilings[i]->direction == 0)
+        {
+            _g->activeceilings[i]->direction = _g->activeceilings[i]->olddirection;
+            _g->activeceilings[i]->thinker.function = (think_t)T_MoveCeiling;
+
+            rtn = 1;
+        }
     }
-  }
-  return rtn;
+
+    return rtn;
 }
 
 //
@@ -395,21 +393,21 @@ int P_ActivateInStasisCeiling(const line_t *line)
 //
 int EV_CeilingCrushStop(const line_t* line)
 {
-  int rtn=0;
+    int rtn = 0;
 
-  ceilinglist_t *cl;
-  for (cl=_g->activeceilings; cl; cl=cl->next)
-  {
-    ceiling_t *ceiling = cl->ceiling;
-    if (ceiling->direction != 0 && ceiling->tag == line->tag)
+    for (int i = 0; i < MAXCEILINGS; i++)
     {
-      ceiling->olddirection = ceiling->direction;
-      ceiling->direction = 0;
-      ceiling->thinker.function = NULL;
-      rtn=1;
+        if(_g->activeceilings[i] && _g->activeceilings[i]->direction != 0 && _g->activeceilings[i]->tag == line->tag)
+        {
+            _g->activeceilings[i]->olddirection = _g->activeceilings[i]->direction;
+            _g->activeceilings[i]->direction = 0;
+            _g->activeceilings[i]->thinker.function = NULL;
+
+            rtn = 1;
+        }
     }
-  }
-  return rtn;
+
+    return rtn;
 }
 
 //
@@ -422,16 +420,18 @@ int EV_CeilingCrushStop(const line_t* line)
 //
 void P_AddActiveCeiling(ceiling_t* ceiling)
 {
-    /* Changed for the JT5295 port, as upstream's 011eb16: see P_AddActivePlat. */
-    ceilinglist_t *list = Z_Malloc(sizeof *list, PU_LEVEL, NULL);
-    list->ceiling = ceiling;
-    ceiling->list = list;
+    for (int i = 0; i < MAXCEILINGS; i++)
+    {
+        if(_g->activeceilings[i] == NULL)
+        {
+            _g->activeceilings[i] = ceiling;
+            return;
+        }
+    }
 
-    if ((list->next = _g->activeceilings))
-        list->next->prev = &list->next;
-
-    list->prev = &_g->activeceilings;
-    _g->activeceilings = list;
+#ifdef RANGECHECK
+    I_Error("Active Ceiling overflow.");
+#endif
 }
 
 //
@@ -444,15 +444,16 @@ void P_AddActiveCeiling(ceiling_t* ceiling)
 //
 void P_RemoveActiveCeiling(ceiling_t* ceiling)
 {
-  ceilinglist_t *list = ceiling->list;
-  ceiling->sector->specialdata = NULL;  //jff 2/22/98
+    for (int i = 0; i < MAXCEILINGS; i++)
+    {
+        if(_g->activeceilings[i] == ceiling)
+        {
+            ceiling->sector->ceilingdata = NULL;  //jff 2/22/98
+            P_RemoveThinker(&ceiling->thinker);
 
-  P_RemoveThinker(&ceiling->thinker);
-
-  if ((*list->prev = list->next))
-    list->next->prev = list->prev;
-
-  Z_Free(list);
+            return;
+        }
+    }
 }
 
 //
@@ -464,10 +465,6 @@ void P_RemoveActiveCeiling(ceiling_t* ceiling)
 //
 void P_RemoveAllActiveCeilings(void)
 {
-  while (_g->activeceilings)
-  {
-    ceilinglist_t *next = _g->activeceilings->next;
-    Z_Free(_g->activeceilings);
-    _g->activeceilings = next;
-  }
+    for (int i = 0; i < MAXCEILINGS; i++)
+        _g->activeceilings[i] = NULL;
 }

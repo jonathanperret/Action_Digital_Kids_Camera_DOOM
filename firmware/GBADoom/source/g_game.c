@@ -44,9 +44,7 @@
 #endif
 
 #include "doomstat.h"
-#include "d_net.h"
 #include "f_finale.h"
-#include "m_misc.h"
 #include "m_menu.h"
 #include "m_random.h"
 #include "p_setup.h"
@@ -58,22 +56,18 @@
 #include "st_stuff.h"
 #include "am_map.h"
 #include "w_wad.h"
-#include "r_main.h"
-#include "r_draw.h"
 #include "p_map.h"
 #include "s_sound.h"
 #include "dstrings.h"
-#include "sounds.h"
 #include "r_data.h"
 #include "r_sky.h"
 #include "p_inter.h"
 #include "g_game.h"
 #include "lprintf.h"
-#include "i_main.h"
 #include "i_system.h"
 
 #include "global_data.h"
-#include "plat.h"
+#include "doom_iwad.h"
 
 #include "gba_functions.h"
 
@@ -94,7 +88,7 @@ const int     key_menu_enter = KEYD_A;                                      // p
 const int     key_strafeleft = KEYD_L;
 const int     key_straferight = KEYD_R;
 //Match Doom II GBA retail controls ~ Kippykip
-const int     key_fire = KEYD_B; 
+const int     key_fire = KEYD_B;
 const int     key_use = KEYD_A;
 const int     key_speed = KEYD_A;
 const int     key_escape = KEYD_START;                           // phares 4/13/98
@@ -116,8 +110,8 @@ static const fixed_t forwardmove[2] = {0x19, 0x32};
 static const fixed_t sidemove[2]    = {0x18, 0x28};
 static const fixed_t angleturn[3]   = {640, 1280, 320};  // + slow turn
 
-static void G_DoSaveGame (boolean menu);
-static const byte* G_ReadDemoHeader(const byte* demo_p, size_t size, boolean failonerror);
+static void G_DoSaveGame (void);
+static const byte* G_ReadDemoHeader(const byte* demo_p, size_t size, bool failonerror);
 
 
 typedef struct gba_save_data_t
@@ -127,8 +121,8 @@ typedef struct gba_save_data_t
     int gameepisode;
     int gamemap;
     int totalleveltimes;
-	int alwaysRun;
-	int gamma;
+    int alwaysRun;
+    int gamma;
 
     int weaponowned[NUMWEAPONS];
     int ammo[NUMAMMO];
@@ -153,9 +147,7 @@ const unsigned int settings_sram_offset = sizeof(gba_save_data_t) * 8;
 
 //
 // G_BuildTiccmd
-// Builds a ticcmd from all of the available inputs
-// or reads it from the demo buffer.
-// If recording a demo, write it out
+// Builds the player's ticcmd from all of the available inputs
 //
 static inline signed char fudgef(signed char b)
 {
@@ -174,8 +166,9 @@ static inline signed short fudgea(signed short b)
 }
 
 
-void G_BuildTiccmd(ticcmd_t* cmd)
+static void G_BuildTiccmd(void)
 {
+    ticcmd_t* cmd = &_g->player.cmd;
     int speed;
     int tspeed;
     int forward;
@@ -249,6 +242,8 @@ void G_BuildTiccmd(ticcmd_t* cmd)
         newweapon = P_WeaponCycleDown(&_g->player);
         side += sidemove[speed]; //Hack cancel strafe.
     }
+    else if ((_g->player.attackdown && !P_CheckAmmo(&_g->player)))
+        newweapon = P_SwitchWeapon(&_g->player);           // phares
     else
     {                                 // phares 02/26/98: Added gamemode checks
         newweapon = wp_nochange;
@@ -315,7 +310,6 @@ void G_BuildTiccmd(ticcmd_t* cmd)
     cmd->angleturn = fudgea(cmd->angleturn);
 }
 
-#include "z_bmalloc.h"
 //
 // G_DoLoadLevel
 //
@@ -334,27 +328,27 @@ static void G_DoLoadLevel (void)
     // depending on the current episode, and the game version.
     if (_g->gamemode == commercial)
     {
-        _g->skytexture = R_LoadTextureByName("SKY3");
+        _g->skytexture = R_LoadTextureByName(D_TEXT(SKY3));
         if (_g->gamemap < 12)
-            _g->skytexture = R_LoadTextureByName ("SKY1");
+            _g->skytexture = R_LoadTextureByName(D_TEXT(SKY1));
         else
             if (_g->gamemap < 21)
-                _g->skytexture = R_LoadTextureByName ("SKY2");
+                _g->skytexture = R_LoadTextureByName(D_TEXT(SKY2));
     }
     else //jff 3/27/98 and lets not forget about DOOM and Ultimate DOOM huh?
         switch (_g->gameepisode)
         {
             case 1:
-                _g->skytexture = R_LoadTextureByName ("SKY1");
+                _g->skytexture = R_LoadTextureByName(D_TEXT(SKY1));
                 break;
             case 2:
-                _g->skytexture = R_LoadTextureByName ("SKY2");
+                _g->skytexture = R_LoadTextureByName(D_TEXT(SKY2));
                 break;
             case 3:
-                _g->skytexture = R_LoadTextureByName ("SKY3");
+                _g->skytexture = R_LoadTextureByName(D_TEXT(SKY3));
                 break;
             case 4: // Special Edition sky
-                _g->skytexture = R_LoadTextureByName ("SKY4");
+                _g->skytexture = R_LoadTextureByName(D_TEXT(SKY4));
                 break;
         }//jff 3/27/98 end sky setting fix
 
@@ -369,13 +363,7 @@ static void G_DoLoadLevel (void)
     if (_g->playeringame && _g->player.playerstate == PST_DEAD)
         _g->player.playerstate = PST_REBORN;
 
-
-    // initialize the msecnode_t freelist.                     phares 3/25/98
-    // any nodes in the freelist are gone by now, cleared
-    // by Z_FreeTags() when the previous level ended or player
-    // died.
-
-    P_SetupLevel (_g->gameepisode, _g->gamemap, 0, _g->gameskill);
+    P_SetupLevel (_g->gameepisode, _g->gamemap);
 
     _g->gameaction = ga_nothing;
     Z_CheckHeap ();
@@ -394,7 +382,7 @@ static void G_DoLoadLevel (void)
 // Get info needed to make ticcmd_ts for the players.
 //
 
-boolean G_Responder (event_t* ev)
+bool G_Responder (event_t* ev)
 {
     // any other key pops up menu if in demos
     //
@@ -409,11 +397,16 @@ boolean G_Responder (event_t* ev)
         // Don't pop up menu, if paused in middle
         // of demo playback, or if automap active.
         // Don't suck up keys, which may be cheats
-        /* Changed for the JT5295 port: during a demo too, whatever it shows. */
-        if(ev->type == ev_keydown)
+        if(_g->gamestate == GS_DEMOSCREEN)
         {
-            M_StartControlPanel();
-            return true;
+            if(!(_g->automapmode & am_active))
+            {
+                if(ev->type == ev_keydown)
+                {
+                    M_StartControlPanel();
+                    return true;
+                }
+            }
         }
 
         return false;
@@ -451,7 +444,7 @@ void G_Ticker (void)
     P_MapStart();
 
     if(_g->playeringame && _g->player.playerstate == PST_REBORN)
-        G_DoReborn (0);
+        G_DoReborn();
 
     P_MapEnd();
 
@@ -471,7 +464,7 @@ void G_Ticker (void)
             G_DoLoadGame ();
             break;
         case ga_savegame:
-            G_DoSaveGame (false);
+            G_DoSaveGame ();
             break;
         case ga_playdemo:
             G_DoPlayDemo ();
@@ -496,23 +489,10 @@ void G_Ticker (void)
     {
         if (_g->playeringame)
         {
-            ticcmd_t *cmd = &_g->player.cmd;
-
-            memcpy(cmd, &_g->netcmd, sizeof *cmd);
-
             if (_g->demoplayback)
-            {
-                G_ReadDemoTiccmd (cmd);
-                /* Changed for the JT5295 port: the pauses of a demo. */
-                if ((cmd->buttons & BT_SPECIAL) && (cmd->buttons & BT_SPECIALMASK) == BTS_PAUSE)
-                {
-                    _g->demopaused = !_g->demopaused;
-                    if (_g->demopaused)
-                        S_PauseSound();
-                    else
-                        S_ResumeSound();
-                }
-            }
+                G_ReadDemoTiccmd (&_g->player.cmd);
+            else
+                G_BuildTiccmd ();
         }
     }
 
@@ -559,6 +539,9 @@ void G_Ticker (void)
     case GS_DEMOSCREEN:
         D_PageTicker ();
         break;
+
+    default:
+        break;
     }
 }
 
@@ -572,7 +555,7 @@ void G_Ticker (void)
 // Can when a player completes a level.
 //
 
-static void G_PlayerFinishLevel(int player)
+static void G_PlayerFinishLevel()
 {
     player_t *p = &_g->player;
     memset(p->powers, 0, sizeof p->powers);
@@ -590,7 +573,7 @@ static void G_PlayerFinishLevel(int player)
 // almost everything is cleared and initialized
 //
 
-void G_PlayerReborn (int player)
+void G_PlayerReborn ()
 {
     player_t *p;
     int i;
@@ -621,14 +604,14 @@ void G_PlayerReborn (int player)
     p->ammo[am_clip] = initial_bullets; // Ty 03/12/98 - use dehacked values
 
     for (i=0 ; i<NUMAMMO ; i++)
-        p->maxammo[i] = maxammo[i];
+        p->maxammo[i] = miscinfo->maxammo[i];
 }
 
 //
 // G_DoReborn
 //
 
-void G_DoReborn (int playernum)
+void G_DoReborn ()
 {
     _g->gameaction = ga_loadlevel;      // reload the level from scratch
 }
@@ -677,7 +660,7 @@ void G_DoCompleted (void)
     _g->gameaction = ga_nothing;
 
     if (_g->playeringame)
-        G_PlayerFinishLevel(0);        // take away cards and stuff
+        G_PlayerFinishLevel();        // take away cards and stuff
 
     if (_g->automapmode & am_active)
         AM_Stop();
@@ -766,16 +749,6 @@ void G_DoCompleted (void)
     _g->gamestate = GS_INTERMISSION;
     _g->automapmode &= ~am_active;
 
-    // lmpwatch.pl engine-side demo testing support
-    // print "FINISHED: <mapname>" when the player exits the current map
-    if (nodrawers && (_g->demoplayback || _g->timingdemo))
-    {
-        if (_g->gamemode == commercial)
-            lprintf(LO_INFO, "FINISHED: MAP%02d\n", _g->gamemap);
-        else
-            lprintf(LO_INFO, "FINISHED: E%dM%d\n", _g->gameepisode, _g->gamemap);
-    }
-
     WI_Start (&_g->wminfo);
 }
 
@@ -798,6 +771,7 @@ void G_WorldDone (void)
         case 31:
             if (!_g->secretexit)
                 break;
+        [[fallthrough]];
         case 6:
         case 11:
         case 20:
@@ -881,8 +855,8 @@ void G_UpdateSaveGameStrings()
 
 // killough 3/16/98: add slot info
 // killough 5/15/98: add command-line
-void G_LoadGame(int slot, boolean command)
-{  
+void G_LoadGame(int slot)
+{
     _g->savegameslot = slot;
     _g->demoplayback = false;
 
@@ -911,20 +885,20 @@ void G_DoLoadGame()
     _g->gameskill = savedata->gameskill;
     _g->gameepisode = savedata->gameepisode;
     _g->gamemap = savedata->gamemap;
-	_g->alwaysRun = savedata->alwaysRun;
-	_g->gamma = savedata->gamma;
-	V_SetPalLump(_g->gamma);
-	
+    _g->alwaysRun = savedata->alwaysRun;
+    _g->gamma = ((unsigned int)savedata->gamma > GBAPAL_GAMMA_LEVELS-1) ? GBAPAL_GAMMA_LEVELS-1 : savedata->gamma;
+    V_SetPalLump(_g->gamma);
+
     G_InitNew (_g->gameskill, _g->gameepisode, _g->gamemap);
 
     _g->totalleveltimes = savedata->totalleveltimes;
     memcpy(_g->player.weaponowned, savedata->weaponowned, sizeof(savedata->weaponowned));
     memcpy(_g->player.ammo, savedata->ammo, sizeof(savedata->ammo));
     memcpy(_g->player.maxammo, savedata->maxammo, sizeof(savedata->maxammo));
-	
+
     //If stored maxammo is more than no backpack ammo, player had a backpack.
-    if(_g->player.maxammo[am_clip] > maxammo[am_clip])
-		_g->player.backpack = true;
+    if(_g->player.maxammo[am_clip] > miscinfo->maxammo[am_clip])
+        _g->player.backpack = true;
 
     Z_Free(loadbuffer);
 }
@@ -935,13 +909,13 @@ void G_DoLoadGame()
 // Description is a 24 byte text string
 //
 
-void G_SaveGame(int slot, const char *description)
+void G_SaveGame(int slot)
 {
     _g->savegameslot = slot;
-    G_DoSaveGame(true);
+    G_DoSaveGame();
 }
 
-static void G_DoSaveGame(boolean menu)
+static void G_DoSaveGame()
 {
     unsigned int savebuffersize = sizeof(gba_save_data_t) * 8;
 
@@ -959,8 +933,8 @@ static void G_DoSaveGame(boolean menu)
     savedata->gameepisode = _g->gameepisode;
     savedata->gamemap = _g->gamemap;
     savedata->totalleveltimes = _g->totalleveltimes;
-	savedata->alwaysRun = _g->alwaysRun;
-	savedata->gamma = _g->gamma;
+    savedata->alwaysRun = _g->alwaysRun;
+    savedata->gamma = _g->gamma;
 
     memcpy(savedata->weaponowned, _g->player.weaponowned, sizeof(savedata->weaponowned));
     memcpy(savedata->ammo, _g->player.ammo, sizeof(savedata->ammo));
@@ -1000,7 +974,7 @@ void G_LoadSettings()
 
     if(settings.cookie == settings_cookie)
     {
-        _g->gamma = (settings.gamma > 0) ? 1 : 0;
+        _g->gamma = (settings.gamma > GBAPAL_GAMMA_LEVELS-1) ? GBAPAL_GAMMA_LEVELS-1 : settings.gamma;
         _g->alwaysRun = (settings.alwaysRun > 0) ? 1 : 0;
 
         _g->showMessages = (settings.showMessages > 0) ? 1 : 0;
@@ -1112,7 +1086,7 @@ void G_ReadDemoTiccmd (ticcmd_t* cmd)
         G_CheckDemoStatus();      // end of demo data stream
     else if (_g->demoplayback && _g->demo_p + (_g->longtics?5:4) > _g->demobuffer + _g->demolength)
     {
-        lprintf(LO_WARN, "G_ReadDemoTiccmd: missing DEMOMARKER\n");
+        lprintf("G_ReadDemoTiccmd: missing DEMOMARKER\n");
         G_CheckDemoStatus();
     }
     else
@@ -1153,8 +1127,10 @@ void G_DeferedPlayDemo (const char* name)
     _g->gameaction = ga_playdemo;
 }
 
+static int demolumpnum = -1;
+
 //e6y: Check for overrun
-static boolean CheckForOverrun(const byte *start_p, const byte *current_p, size_t maxsize, size_t size, boolean failonerror)
+static bool CheckForOverrun(const byte *start_p, const byte *current_p, size_t maxsize, size_t size, bool failonerror)
 {
     size_t pos = current_p - start_p;
     if (pos + size > maxsize)
@@ -1167,7 +1143,7 @@ static boolean CheckForOverrun(const byte *start_p, const byte *current_p, size_
     return false;
 }
 
-static const byte* G_ReadDemoHeader(const byte *demo_p, size_t size, boolean failonerror)
+static const byte* G_ReadDemoHeader(const byte *demo_p, size_t size, bool failonerror)
 {
     skill_t skill;
     int episode, map;
@@ -1307,8 +1283,7 @@ static const byte* G_ReadDemoHeader(const byte *demo_p, size_t size, boolean fai
         return NULL;
 
     _g->playeringame = *demo_p++;
-    /* Changed for the JT5295 port: the demos of Doom 1.9 have 4 players, not Boom's 32. */
-    demo_p += (_g->demover < 200 ? 4 : MIN_MAXPLAYERS) - MAXPLAYERS;
+    demo_p += MIN_MAXPLAYERS - MAXPLAYERS;
 
 
     if (_g->gameaction != ga_loadgame) { /* killough 12/98: support -loadgame */
@@ -1320,19 +1295,17 @@ static const byte* G_ReadDemoHeader(const byte *demo_p, size_t size, boolean fai
     return demo_p;
 }
 
-/* Changed for the JT5295 port: the demo is a file of the memory card, read at the start (port/demo.c), not a lump. */
 void G_DoPlayDemo(void)
 {
-    _g->demobuffer = plat_demo(&_g->demolength);
-    if (!_g->demobuffer)
-    {
-        _g->gameaction = ga_nothing;
-        return;
-    }
+    char basename[9];
 
-    /* Before the level is made, for the rules that only demos have. */
-    _g->demoplayback = true;
-    _g->demopaused = false;
+    ExtractFileBase(defdemoname,basename);           // killough
+    basename[8] = 0;
+
+    /* cph - store lump number for unlocking later */
+    demolumpnum = W_GetNumForName(basename);
+    _g->demobuffer = W_CacheLumpNum(demolumpnum);
+    _g->demolength = W_LumpLength(demolumpnum);
 
     _g->demo_p = G_ReadDemoHeader(_g->demobuffer, _g->demolength, true);
 
@@ -1349,16 +1322,16 @@ void G_DoPlayDemo(void)
  * Called after a death or level completion to allow demos to be cleaned up
  * Returns true if a new demo loop action will take place
  */
-boolean G_CheckDemoStatus (void)
+bool G_CheckDemoStatus (void)
 {
     if (_g->timingdemo)
     {
         int endtime = I_GetTime();
         // killough -- added fps information and made it work for longer demos:
-        unsigned realtics = endtime-_g->starttime;
-        I_Error ("Timed %u gametics in %u realtics = %-.1f frames per second",
-                 (unsigned) _g->gametic,realtics,
-                 (unsigned) _g->gametic * (double) TICRATE / realtics);
+        int realtics = endtime-_g->starttime;
+        int fps10 = (_g->gametic * TICRATE * 10) / realtics;
+        I_Error ("Timed %d gametics in %d realtics = %d.%d frames per second",
+                 _g->gametic, realtics, fps10 / 10, fps10 % 10);
     }
 
     if (_g->demoplayback)
@@ -1366,9 +1339,10 @@ boolean G_CheckDemoStatus (void)
         if (_g->singledemo)
             exit(0);  // killough
 
-        if (_g->demopaused)
-            S_ResumeSound();
-        _g->demopaused = false;
+        if (demolumpnum != -1)
+        {
+            demolumpnum = -1;
+        }
         G_ReloadDefaults();    // killough 3/1/98
         D_AdvanceDemo ();
         return true;

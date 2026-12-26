@@ -45,7 +45,7 @@
 // this can resize the view and change game parameters.
 // Does all the real work of the menu interaction.
 
-boolean M_Responder (event_t *ev);
+bool M_Responder (event_t *ev);
 
 // Called by main loop,
 // only used for menu (skull cursor) animation.
@@ -141,7 +141,7 @@ typedef struct menu_s
   void            (*routine)(); // draw routine
   short           x;
   short           y;            // x,y of menu
-  const struct menu_s*	prevMenu;	// previous menu
+  const struct menu_s*    prevMenu;    // previous menu
   short previtemOn;
 } menu_t;
 

@@ -40,7 +40,7 @@
 // of other structs: items (internal inventory),
 // animation states (closely tied to the sprites
 // used to represent them, unfortunately).
-#include "d_items.h"
+#include "doomdef.h"
 #include "p_pspr.h"
 
 // In addition, the player is just a special
@@ -82,10 +82,7 @@ typedef enum
   // No damage, no health loss.
   CF_GODMODE          = 2,
   // Not really a cheat, just a debug aid.
-  CF_NOMOMENTUM       = 4,
-
-  //You played goldeneye right?
-  CF_ENEMY_ROCKETS    = 8
+  CF_NOMOMENTUM       = 4
 
 } cheat_t;
 
@@ -110,6 +107,13 @@ typedef struct player_s
   // bounded/scaled total momentum.
   fixed_t             bob;
 
+  /* killough 10/98: used for realistic bobbing (i.e. not simply overall speed)
+   * mo->momx and mo->momy represent true momenta experienced by player.
+   * This only represents the thrust that the player applies himself.
+   * This avoids anomolies with such things as Boom ice and conveyors.
+   */
+  fixed_t            momx, momy;      // killough 10/98
+
   // This is only used between levels,
   // mo->health is used during levels.
   int                 health;
@@ -119,8 +123,8 @@ typedef struct player_s
 
   // Power ups. invinc and invis are tic counters.
   int                 powers[NUMPOWERS];
-  boolean             cards[NUMCARDS];
-  boolean             backpack;
+  bool             cards[NUMCARDS];
+  bool             backpack;
 
   // Frags, kills of other players.
   weapontype_t        readyweapon;
@@ -173,7 +177,7 @@ typedef struct player_s
   pspdef_t            psprites[NUMPSPRITES];
 
   // True if secret level has been done.
-  boolean             didsecret;
+  bool             didsecret;
 
 } player_t;
 
@@ -184,7 +188,7 @@ typedef struct player_s
 //
 typedef struct
 {
-  boolean     in;     // whether the player is in game
+  bool     in;     // whether the player is in game
 
   // Player stats, kills, collected items etc.
   int         skills;
@@ -198,7 +202,7 @@ typedef struct
   int         epsd;   // episode # (0-2)
 
   // if true, splash the secret level
-  boolean     didsecret;
+  bool     didsecret;
 
   // previous and next levels, origin 0
   int         last;

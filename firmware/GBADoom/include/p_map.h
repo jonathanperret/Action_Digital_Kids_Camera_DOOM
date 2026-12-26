@@ -40,20 +40,19 @@
 #define USERANGE        (64*FRACUNIT)
 #define MELEERANGE      (64*FRACUNIT)
 #define MISSILERANGE    (32*64*FRACUNIT)
+#define LOOKRANGE       (768*FRACUNIT)
 
 // MAXRADIUS is for precalculated sector block boxes the spider demon
 // is larger, but we do not have any moving sectors nearby
 #define MAXRADIUS       (32*FRACUNIT)
 
-/* Changed for the JT5295 port: more than Doom's 8, for which there is no check there. */
-#define MAXSPECIALCROSS 20
-
-boolean P_TryMove(mobj_t *thing, fixed_t x, fixed_t y);
+// killough 3/15/98: add fourth argument to P_TryMove
+bool P_TryMove(mobj_t *thing, fixed_t x, fixed_t y, bool dropoff);
 
 // killough 8/9/98: extra argument for telefragging
-boolean P_TeleportMove(mobj_t *thing, fixed_t x, fixed_t y,boolean boss);
+bool P_TeleportMove(mobj_t *thing, fixed_t x, fixed_t y,bool boss);
 void    P_SlideMove(mobj_t *mo);
-boolean P_CheckSight(mobj_t *t1, mobj_t *t2);
+bool P_CheckSight(mobj_t *t1, mobj_t *t2);
 void    P_UseLines(player_t *player);
 
 fixed_t P_AimLineAttack(mobj_t *t1,angle_t angle,fixed_t distance);
@@ -61,12 +60,14 @@ fixed_t P_AimLineAttack(mobj_t *t1,angle_t angle,fixed_t distance);
 void    P_LineAttack(mobj_t *t1, angle_t angle, fixed_t distance,
                      fixed_t slope, int damage );
 void    P_RadiusAttack(mobj_t *spot, mobj_t *source, int damage);
-boolean P_CheckPosition(mobj_t *thing, fixed_t x, fixed_t y);
+bool P_CheckPosition(mobj_t *thing, fixed_t x, fixed_t y);
 
-boolean P_ChangeSector(sector_t *sector, boolean crunch);
+// Clip things around a moving sector (vanilla P_ChangeSector).
+bool P_CheckSector(sector_t *sector, bool crunch);
+bool Check_Sides(mobj_t *, int, int);                    // phares
 
 /* cphipps 2004/08/30 */
-void	P_MapStart(void);
-void	P_MapEnd(void);
+void    P_MapStart(void);
+void    P_MapEnd(void);
 
 #endif // __P_MAP__

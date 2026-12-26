@@ -17,12 +17,11 @@
 // $Log:$
 //
 // DESCRIPTION:
-//	Zone Memory Allocation. Neat.
+//    Zone Memory Allocation. Neat.
 //
 //-----------------------------------------------------------------------------
 
 #include "z_zone.h"
-#include "doomdef.h"
 #include "doomtype.h"
 #include "lprintf.h"
 
@@ -38,7 +37,7 @@
 //  because it will get overwritten automatically if needed.
 //
 
-#define ZONEID	0x1d4a11
+#define ZONEID    0x1d4a11
 
 /* Changed for this console: usable SRAM is 0x20000000-0x20045FFF (280 KB,
  * measured on the device). Roughly 62 KB go to .bss including the
@@ -52,35 +51,35 @@ const unsigned int maxHeapSize = (256 * 1024);
 const unsigned int maxHeapSize = (200 * 1024);
 #endif
 
-#ifndef GBA
-    static int running_count = 0;
+#if 0 /* Changed for the JT5295 port: a line for every block is too much. */
+static int running_count = 0;
 #endif
 
 typedef struct memblock_s
 {
-    unsigned int size:24;	// including the header and possibly tiny fragments
-    unsigned int tag:4;	// purgelevel
-    void**		user;	// NULL if a free block
-    struct memblock_s*	next;
-    struct memblock_s*	prev;
+    unsigned int size:24;    // including the header and possibly tiny fragments
+    unsigned int tag:4;    // purgelevel
+    void**        user;    // NULL if a free block
+    struct memblock_s*    next;
+    struct memblock_s*    prev;
 } memblock_t;
 
 
 typedef struct
 {
     // start / end cap for linked list
-    memblock_t	blocklist;
-    memblock_t*	rover;
+    memblock_t    blocklist;
+    memblock_t*    rover;
 } memzone_t;
 
-memzone_t*	mainzone;
+memzone_t*    mainzone;
 
 //
 // Z_Init
 //
 void Z_Init (void)
 {
-    memblock_t*	block;
+    memblock_t*    block;
 
     unsigned int heapSize = maxHeapSize;
 
@@ -100,12 +99,12 @@ void Z_Init (void)
     heapSize += 4;
 #endif
 
-    lprintf(LO_INFO,"Z_Init: Heapsize is %d bytes.", heapSize);
+    lprintf("Z_Init: Heapsize is %d bytes.", heapSize);
 
     // set the entire zone to one free block
     mainzone->blocklist.next =
-    mainzone->blocklist.prev =
-    block = (memblock_t *)( (byte *)mainzone + sizeof(memzone_t) );
+            mainzone->blocklist.prev =
+            block = (memblock_t *)( (byte *)mainzone + sizeof(memzone_t) );
 
     mainzone->blocklist.user = (void *)mainzone;
     mainzone->blocklist.tag = PU_STATIC;
@@ -125,8 +124,8 @@ void Z_Init (void)
 //
 void Z_Free (void* ptr)
 {
-    memblock_t*		block;
-    memblock_t*		other;
+    memblock_t*        block;
+    memblock_t*        other;
 
     if(ptr == NULL)
         return;
@@ -147,9 +146,9 @@ void Z_Free (void* ptr)
     block->tag = 0;
 
 
-#ifndef GBA
+#if 0 /* Changed for the JT5295 port: a line for every block is too much. */
     running_count -= block->size;
-    printf("Free: %d\n", running_count);
+    lprintf("Free: %d", running_count);
 #endif
 
     other = block->prev;
@@ -186,16 +185,16 @@ void Z_Free (void* ptr)
 // Z_Malloc
 // You can pass a NULL user if the tag is < PU_PURGELEVEL.
 //
-#define MINFRAGMENT		64
+#define MINFRAGMENT        64
 
 
 void* Z_Malloc(int size, int tag, void **user)
 {
-    int		extra;
-    memblock_t*	start;
+    int        extra;
+    memblock_t*    start;
     memblock_t* rover;
     memblock_t* newblock;
-    memblock_t*	base;
+    memblock_t*    base;
 
     size = (size + 3) & ~3;
 
@@ -212,7 +211,7 @@ void* Z_Malloc(int size, int tag, void **user)
     base = mainzone->rover;
 
     if (!base->prev->user)
-    base = base->prev;
+        base = base->prev;
 
     rover = base;
     start = base->prev;
@@ -222,7 +221,7 @@ void* Z_Malloc(int size, int tag, void **user)
         if (rover == start)
         {
             // scanned all the way around the list
-            I_Error ("Z_Malloc: failed on allocation of %i bytes", size);
+            I_Error ("Z_Malloc: failed on allocation of %d bytes", size);
         }
 
         if (rover->user)
@@ -290,9 +289,9 @@ void* Z_Malloc(int size, int tag, void **user)
     // next allocation will start looking here
     mainzone->rover = base->next;
 
-#ifndef GBA
+#if 0 /* Changed for the JT5295 port: a line for every block is too much. */
     running_count += base->size;
-    printf("Alloc: %d (%d)\n", base->size, running_count);
+    lprintf("Alloc: %d (%d)", base->size, running_count);
 #endif
 
     return (void *) ((byte *)base + sizeof(memblock_t));
@@ -347,8 +346,8 @@ void* Z_Realloc(void *ptr, size_t n, int tag, void **user)
 //
 void Z_FreeTags(int lowtag, int hightag)
 {
-    memblock_t*	block;
-    memblock_t*	next;
+    memblock_t*    block;
+    memblock_t*    next;
 
     for (block = mainzone->blocklist.next ;
          block != &mainzone->blocklist ;
@@ -371,7 +370,7 @@ void Z_FreeTags(int lowtag, int hightag)
 //
 void Z_CheckHeap (void)
 {
-    memblock_t*	block;
+    memblock_t*    block;
 
     for (block = mainzone->blocklist.next ; ; block = block->next)
     {

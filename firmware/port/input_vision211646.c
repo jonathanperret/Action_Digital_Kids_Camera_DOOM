@@ -112,6 +112,10 @@ void I_ProcessKeyEvents(void)
         else keys |= pulse_keys;
     }
 
+#if DOOM_BENCH
+    plat_bench();
+    return;
+#endif
 #if DOOM_TOUR
     keys = tour_keys();
 #endif

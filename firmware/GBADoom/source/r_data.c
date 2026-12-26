@@ -32,16 +32,9 @@
  *
  *-----------------------------------------------------------------------------*/
 
-#include "doomstat.h"
 #include "w_wad.h"
-#include "r_draw.h"
 #include "r_main.h"
-#include "r_sky.h"
-#include "i_system.h"
-#include "r_things.h"
-#include "p_tick.h"
 #include "lprintf.h"  // jff 08/03/98 - declaration of lprintf
-#include "p_tick.h"
 
 #include "global_data.h"
 
@@ -64,23 +57,23 @@
 
 typedef struct
 {
-  short originx;
-  short originy;
-  short patch;
-  short stepdir;         // unused in Doom but might be used in Phase 2 Boom
-  short colormap;        // unused in Doom but might be used in Phase 2 Boom
+    short originx;
+    short originy;
+    short patch;
+    short stepdir;         // unused in Doom but might be used in Phase 2 Boom
+    short colormap;        // unused in Doom but might be used in Phase 2 Boom
 } PACKEDATTR mappatch_t;
 
 
 typedef struct
 {
-  char       name[8];
-  char       pad2[4];      // unused
-  short      width;
-  short      height;
-  char       pad[4];       // unused in Doom but might be used in Boom Phase 2
-  short      patchcount;
-  mappatch_t patches[1];
+    char       name[8];
+    char       pad2[4];      // unused
+    short      width;
+    short      height;
+    char       pad[4];       // unused in Doom but might be used in Boom Phase 2
+    short      patchcount;
+    mappatch_t patches[1];
 } PACKEDATTR maptexture_t;
 
 // A maptexturedef_t describes a rectangular texture, which is composed
@@ -89,11 +82,6 @@ typedef struct
 
 static const texture_t* R_LoadTexture(int texture_num)
 {
-    const byte* pnames = W_CacheLumpName("PNAMES");
-
-    //Skip to list of names.
-    pnames += 4;
-
     const int  *maptex1, *maptex2;
     int  numtextures1, numtextures2;
     const int *directory1, *directory2;
@@ -136,60 +124,15 @@ static const texture_t* R_LoadTexture(int texture_num)
 
     const maptexture_t *mtexture = (const maptexture_t *) ((const byte *)maptex + offset);
 
-    texture_t* texture = Z_Malloc(sizeof(const texture_t) + sizeof(const texpatch_t)*(mtexture->patchcount-1), PU_LEVEL, (void**)&textures[texture_num]);
+    texture_t* texture = Z_Malloc(sizeof(const texture_t), PU_LEVEL, (void**)&textures[texture_num]);
 
     texture->width = mtexture->width;
     texture->height = mtexture->height;
-    texture->patchcount = mtexture->patchcount;
     texture->name = mtexture->name;
 
-    texpatch_t* patch = texture->patches;
-    const mappatch_t* mpatch = mtexture->patches;
-
-    texture->overlapped = 0;
-
-
-
-    for (int j=0 ; j < texture->patchcount ; j++, mpatch++, patch++)
-    {
-        patch->originx = mpatch->originx;
-        patch->originy = mpatch->originy;
-
-        char pname[8];
-        strncpy(pname, (const char*)&pnames[mpatch->patch * 8], 8);
-
-        patch->patch = (const patch_t*)W_CacheLumpName(pname);
-    }
-
-    for (int j=0 ; j < texture->patchcount ; j++)
-    {
-        const texpatch_t* patch = &texture->patches[j];
-
-        //Check for patch overlaps.
-        int l1 = patch->originx;
-        int r1 = l1 + patch->patch->width;
-
-        for(int k = j+1; k < texture->patchcount; k++)
-        {
-            if(k == j)
-                continue;
-
-            const texpatch_t* p2 = &texture->patches[k];
-
-            //Check for patch overlaps.
-            int l2 = p2->originx;
-            int r2 = l2 + p2->patch->width;
-
-            if(r1 > l2 && l1 < r2)
-            {
-                texture->overlapped = 1;
-                break;
-            }
-        }
-
-        if(texture->overlapped)
-            break;
-    }
+    //Composited columns, built by GbaWadUtil.
+    const byte* texcols = W_CacheLumpName("TEXCOLS");
+    texture->colids = (const unsigned short*)(texcols + ((const unsigned int*)texcols)[1 + texture_num]);
 
     int w;
 
@@ -292,12 +235,13 @@ int R_LoadTextureByName(const char* tex_name)
 
     int tnum = R_GetTextureNumForName(tex_name);
 
+#ifndef GBA
     if(tnum == -1)
     {
-        printf("texture name: %s not found.\n", tex_name);
+        lprintf("texture name: %s not found.", tex_name);
         return NO_TEXTURE;
     }
-
+#endif
 
     R_GetTexture(tnum);
 
@@ -325,6 +269,12 @@ static void R_InitTextures()
 
     _g->numtextures = numtextures1 + numtextures2;
 
+    if (W_CheckNumForName("TEXCOLS") == -1 || *(const int*)W_CacheLumpName("TEXCOLS") != _g->numtextures)
+        I_Error("R_InitTextures: TEXCOLS missing or out of date. Rebuild with GbaWadUtil.");
+
+    texcolpool = W_CacheLumpName("COLPOOL");
+    texcolruns = W_CacheLumpName("COLRUNS");
+
     textures = Z_Malloc(_g->numtextures*sizeof*textures, PU_STATIC, 0);
     memset(textures, 0, _g->numtextures*sizeof*textures);
 
@@ -342,21 +292,24 @@ static void R_InitTextures()
 //
 static void R_InitFlats(void)
 {
-  int i;
+    int i;
 
-  _g->firstflat = W_GetNumForName("F_START") + 1;
-  int lastflat  = W_GetNumForName("F_END") - 1;
-  _g->numflats  = lastflat - _g->firstflat + 1;
+    _g->firstflat = W_GetNumForName("F_START") + 1;
+    int lastflat  = W_GetNumForName("F_END") - 1;
+    _g->numflats  = lastflat - _g->firstflat + 1;
 
-  // Create translation table for global animation.
-  // killough 4/9/98: make column offsets 32-bit;
-  // clean up malloc-ing to use sizeof
+    if (_g->numflats > 1024) // sector_t floorpic/ceilingpic are bytes.
+        I_Error("R_InitFlats: Too many flats (%d)", _g->numflats);
 
-  flattranslation =
-    Z_Malloc((_g->numflats+1)*sizeof(*flattranslation), PU_STATIC, 0);
+    // Create translation table for global animation.
+    // killough 4/9/98: make column offsets 32-bit;
+    // clean up malloc-ing to use sizeof
 
-  for (i=0 ; i<_g->numflats ; i++)
-    flattranslation[i] = i;
+    flattranslation =
+            Z_Malloc((_g->numflats+1)*sizeof(*flattranslation), PU_STATIC, 0);
+
+    for (i=0 ; i<_g->numflats ; i++)
+        flattranslation[i] = i;
 }
 
 //
@@ -367,9 +320,9 @@ static void R_InitFlats(void)
 //
 static void R_InitSpriteLumps(void)
 {
-  _g->firstspritelump = W_GetNumForName("S_START") + 1;
-  _g->lastspritelump = W_GetNumForName("S_END") - 1;
-  _g->numspritelumps = _g->lastspritelump - _g->firstspritelump + 1;
+    _g->firstspritelump = W_GetNumForName("S_START") + 1;
+    _g->lastspritelump = W_GetNumForName("S_END") - 1;
+    _g->numspritelumps = _g->lastspritelump - _g->firstspritelump + 1;
 }
 
 //
@@ -390,14 +343,14 @@ void R_InitColormaps (void)
 
 void R_InitData(void)
 {
-  lprintf(LO_INFO, "Textures");
-  R_InitTextures();
-  lprintf(LO_INFO, "Flats");
-  R_InitFlats();
-  lprintf(LO_INFO, "Sprites");
-  R_InitSpriteLumps();
-  lprintf(LO_INFO, "Colormaps");
-  R_InitColormaps();                    // killough 3/20/98
+    lprintf("Textures");
+    R_InitTextures();
+    lprintf("Flats");
+    R_InitFlats();
+    lprintf("Sprites");
+    R_InitSpriteLumps();
+    lprintf("Colormaps");
+    R_InitColormaps();                    // killough 3/20/98
 }
 
 //
@@ -409,11 +362,11 @@ void R_InitData(void)
 
 int R_FlatNumForName(const char *name)    // killough -- const added
 {
-  int i = W_CheckNumForName(name);
+    int i = W_CheckNumForName(name);
 
-  if (i == -1)
-    I_Error("R_FlatNumForName: %.8s not found", name);
-  return i - _g->firstflat;
+    if (i == -1)
+        I_Error("R_FlatNumForName: %.8s not found", name);
+    return i - _g->firstflat;
 }
 
 //

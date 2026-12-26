@@ -33,12 +33,10 @@
  *
  *-----------------------------------------------------------------------------*/
 
-#include "doomstat.h"
 #include "m_random.h"
 #include "r_main.h"
 #include "p_maputl.h"
 #include "p_map.h"
-#include "p_setup.h"
 #include "p_spec.h"
 #include "s_sound.h"
 #include "sounds.h"
@@ -51,18 +49,17 @@
 
 #include "global_data.h"
 
-
 typedef enum {
-  DI_EAST,
-  DI_NORTHEAST,
-  DI_NORTH,
-  DI_NORTHWEST,
-  DI_WEST,
-  DI_SOUTHWEST,
-  DI_SOUTH,
-  DI_SOUTHEAST,
-  DI_NODIR,
-  NUMDIRS
+    DI_EAST,
+    DI_NORTHEAST,
+    DI_NORTH,
+    DI_NORTHWEST,
+    DI_WEST,
+    DI_SOUTHWEST,
+    DI_SOUTH,
+    DI_SOUTHEAST,
+    DI_NODIR,
+    NUMDIRS
 } dirtype_t;
 
 static void P_NewChaseDir(mobj_t *actor);
@@ -77,46 +74,51 @@ void P_ZBumpCheck(mobj_t *);                                        // phares
 //
 
 //
-// Called by P_NoiseAlert.
-// Recursively traverse adjacent sectors,
-// sound blocking lines cut off traversal.
+// P_SoundReach
+// Wakes up the monsters in sec: marks it as reached by the sound and
+// appends it to _g->soundqueue at count. Returns the new count.
 //
-// killough 5/5/98: reformatted, cleaned up
 
-static void P_RecursiveSound(sector_t *sec, int soundblocks,
-           mobj_t *soundtarget)
+static unsigned int P_SoundReach(sector_t *sec, unsigned int soundtraversed, mobj_t *soundtarget, unsigned int count)
 {
-  int i;
+    sec->validcount = _g->validcount;
+    sec->soundtraversed = soundtraversed;
+    P_SetTarget(&sec->soundtarget, soundtarget);
 
-  // wake up all monsters in this sector
-  if (sec->validcount == _g->validcount && sec->soundtraversed <= soundblocks+1)
-    return;             // already flooded
+    _g->soundqueue[count] = sec - _g->sectors;
 
-  sec->validcount = _g->validcount;
-  sec->soundtraversed = soundblocks+1;
-  P_SetTarget(&sec->soundtarget, soundtarget);
+    return count + 1;
+}
 
-  for (i=0; i<sec->linecount; i++)
+//
+// P_SoundSpread
+// Spreads the sound from sec through its open two-sided lines whose
+// ML_SOUNDBLOCK flag equals blocking, into sectors not reached yet.
+//
+
+static unsigned int P_SoundSpread(const sector_t *sec, unsigned int blocking, unsigned int soundtraversed, mobj_t *soundtarget, unsigned int count)
+{
+    for (int i=0; i<sec->linecount; i++)
     {
-      sector_t *other;
-      const line_t *check = sec->lines[i];
+        const line_t *check = SEC_LINE(sec, i);
 
-      if (!(check->flags & ML_TWOSIDED))
-        continue;
+        if (!(check->flags & ML_TWOSIDED) || (check->flags & ML_SOUNDBLOCK) != blocking)
+            continue;
 
-      P_LineOpening(check);
+        sector_t *other = SIDE_SECTOR(check->sidenum[SIDE_SECTOR(check->sidenum[0])==sec]);
 
-      if (_g->openrange <= 0)
-        continue;       // closed door
+        if (other->validcount == _g->validcount)
+            continue;       // already reached
 
-      other=_g->sides[check->sidenum[_g->sides[check->sidenum[0]].sector==sec]].sector;
+        P_LineOpening(check);
 
-      if (!(check->flags & ML_SOUNDBLOCK))
-        P_RecursiveSound(other, soundblocks, soundtarget);
-      else
-        if (!soundblocks)
-          P_RecursiveSound(other, 1, soundtarget);
+        if (_g->openrange <= 0)
+            continue;       // closed door
+
+        count = P_SoundReach(other, soundtraversed, soundtarget, count);
     }
+
+    return count;
 }
 
 //
@@ -124,83 +126,114 @@ static void P_RecursiveSound(sector_t *sec, int soundblocks,
 // If a monster yells at a player,
 // it will alert other monsters to the player.
 //
+// The sound floods adjacent sectors through open two-sided lines and can
+// cross one sound blocking line. Each sector reached gets soundtraversed =
+// 1 + the fewest blocking lines crossed to reach it, as with the old
+// recursive flood, but breadth first with a queue so the stack doesn't
+// grow with the map: first every sector reachable without crossing a
+// blocking line, then one blocking line further. Each sector is queued at
+// most once, so the queue needs numsectors entries.
+//
+// What it reaches depends only on the target, the emitter's sector and the
+// floor and ceiling heights (closed doors), which only T_MovePlane changes,
+// so a flood with the same inputs as the last one is skipped.
+//
+
 void P_NoiseAlert(mobj_t *target, mobj_t *emitter)
 {
-  _g->validcount++;
-  P_RecursiveSound(emitter->subsector->sector, 0, target);
+    if (target == _g->noisetarget && emitter->sector == _g->noisesector &&
+            _g->planemoves == _g->noiseplanemoves)
+        return;
+
+    _g->noisetarget = target;
+    _g->noisesector = emitter->sector;
+    _g->noiseplanemoves = _g->planemoves;
+
+    _g->validcount++;
+
+    unsigned int count = P_SoundReach(emitter->sector, 1, target, 0);
+
+    for (unsigned int i=0; i<count; i++)
+        count = P_SoundSpread(&_g->sectors[_g->soundqueue[i]], 0, 1, target, count);
+
+    unsigned int unblocked = count;
+
+    for (unsigned int i=0; i<unblocked; i++)
+        count = P_SoundSpread(&_g->sectors[_g->soundqueue[i]], ML_SOUNDBLOCK, 2, target, count);
+
+    for (unsigned int i=unblocked; i<count; i++)
+        count = P_SoundSpread(&_g->sectors[_g->soundqueue[i]], 0, 2, target, count);
 }
 
 //
 // P_CheckMeleeRange
 //
 
-static boolean P_CheckMeleeRange(mobj_t *actor)
+static bool P_CheckMeleeRange(mobj_t *actor)
 {
-  mobj_t *pl = actor->target;
+    mobj_t *pl = actor->target;
 
-  return
-    pl &&
-    (P_AproxDistance(pl->x-actor->x, pl->y-actor->y) <
-     MELEERANGE - 20*FRACUNIT + mobjinfo[pl->type].radius) &&
-    P_CheckSight(actor, actor->target);
+    return  pl &&
+            (P_AproxDistance(pl->x-actor->x, pl->y-actor->y) <
+             MELEERANGE - 20*FRACUNIT + mobjinfo[pl->type].radius) &&
+            P_CheckSight(actor, actor->target);
 }
 
 //
 // P_CheckMissileRange
 //
-static boolean P_CheckMissileRange(mobj_t *actor)
+static bool P_CheckMissileRange(mobj_t *actor)
 {
-  fixed_t dist;
+    fixed_t dist;
 
-  if (!P_CheckSight(actor, actor->target))
-    return false;
+    if (!P_CheckSight(actor, actor->target))
+        return false;
 
-  if (actor->flags & MF_JUSTHIT)
-  {      // the target just hit the enemy, so fight back!
-      actor->flags &= ~MF_JUSTHIT;
-
-      return true;
-  }
-
-  if (actor->reactiontime)
-    return false;       // do not attack yet
-
-  // OPTIMIZE: get this from a global checksight
-  dist = P_AproxDistance ( actor->x-actor->target->x,
-                           actor->y-actor->target->y) - 64*FRACUNIT;
-
-  if (!mobjinfo[actor->type].meleestate)
-    dist -= 128*FRACUNIT;       // no melee attack, so fire more
-
-  dist >>= FRACBITS;
-
-  if (actor->type == MT_VILE)
-    if (dist > 14*64)
-      return false;     // too far away
-
-
-  if (actor->type == MT_UNDEAD)
-    {
-      if (dist < 196)
-        return false;   // close for fist attack
-      dist >>= 1;
+    if (actor->flags & MF_JUSTHIT)
+    {      // the target just hit the enemy, so fight back!
+        actor->flags &= ~MF_JUSTHIT;
+        return true;
     }
 
-  if (actor->type == MT_CYBORG ||
-      actor->type == MT_SPIDER ||
-      actor->type == MT_SKULL)
-    dist >>= 1;
+    if (actor->reactiontime)
+        return false;       // do not attack yet
 
-  if (dist > 200)
-    dist = 200;
+    // OPTIMIZE: get this from a global checksight
+    dist = P_AproxDistance ( actor->x-actor->target->x,
+                             actor->y-actor->target->y) - 64*FRACUNIT;
 
-  if (actor->type == MT_CYBORG && dist > 160)
-    dist = 160;
+    if (!mobjinfo[actor->type].meleestate)
+        dist -= 128*FRACUNIT;       // no melee attack, so fire more
 
-  if (P_Random() < dist)
-    return false;
+    dist >>= FRACBITS;
 
-  return true;
+    if (actor->type == MT_VILE)
+        if (dist > 14*64)
+            return false;     // too far away
+
+
+    if (actor->type == MT_UNDEAD)
+    {
+        if (dist < 196)
+            return false;   // close for fist attack
+        dist >>= 1;
+    }
+
+    if (actor->type == MT_CYBORG ||
+            actor->type == MT_SPIDER ||
+            actor->type == MT_SKULL)
+        dist >>= 1;
+
+    if (dist > 200)
+        dist = 200;
+
+    if (actor->type == MT_CYBORG && dist > 160)
+        dist = 160;
+
+    if (P_Random() < dist)
+        return false;
+
+    return true;
 }
 
 //
@@ -212,61 +245,86 @@ static boolean P_CheckMissileRange(mobj_t *actor)
 static const fixed_t xspeed[8] = {FRACUNIT,47000,0,-47000,-FRACUNIT,-47000,0,47000};
 static const fixed_t yspeed[8] = {0,47000,FRACUNIT,47000,0,-47000,-FRACUNIT,-47000};
 
-/* Changed for the JT5295 port: the P_Move of Doom 1.9, whose demos need it. GBADoom has MBF's: monsters that
- * keep away from dropoffs and crushing ceilings and stay on lifts (P_SmartMove), and a random number after a special line. */
-static boolean P_Move(mobj_t *actor)
+static bool P_Move(mobj_t *actor)
 {
-  fixed_t tryx, tryy;
-  int speed;
+    fixed_t tryx, tryy, deltax, deltay, origx, origy;
+    bool try_ok;
+    int speed;
 
-  if (actor->movedir == DI_NODIR)
-    return false;
-
-#ifdef RANGECHECK
-  if ((unsigned)actor->movedir >= 8)
-    I_Error ("P_Move: Weird actor->movedir!");
-#endif
-
-  speed = mobjinfo[actor->type].speed;
-
-  tryx = actor->x + speed * xspeed[actor->movedir];
-  tryy = actor->y + speed * yspeed[actor->movedir];
-
-  if (!P_TryMove(actor, tryx, tryy))
-    {      // open any specials
-      boolean good;
-
-      if (actor->flags & MF_FLOAT && _g->floatok)
-        {
-          if (actor->z < _g->tmfloorz)          // must adjust height
-            actor->z += FLOATSPEED;
-          else
-            actor->z -= FLOATSPEED;
-
-          actor->flags |= MF_INFLOAT;
-
-          return true;
-        }
-
-      if (!_g->numspechit)
+    if (actor->movedir == DI_NODIR)
         return false;
 
-      actor->movedir = DI_NODIR;
+#ifdef RANGECHECK
+    if ((unsigned)actor->movedir >= 8)
+        I_Error ("P_Move: Weird actor->movedir!");
+#endif
 
-      // if the special is not a door that can be opened, return false
-      for (good = false; _g->numspechit--; )
-        if (P_UseSpecialLine(actor, _g->spechit[_g->numspechit], 0))
-          good = true;
+    speed = mobjinfo[actor->type].speed;
 
-      return good;
+    tryx = (origx = actor->x) + (deltax = speed * xspeed[actor->movedir]);
+    tryy = (origy = actor->y) + (deltay = speed * yspeed[actor->movedir]);
+
+    try_ok = P_TryMove(actor, tryx, tryy, false);
+
+    if (!try_ok)
+    {      // open any specials
+        int good;
+
+        if (actor->flags & MF_FLOAT && _g->floatok)
+        {
+            if (actor->z < _g->tmfloorz)          // must adjust height
+                actor->z += FLOATSPEED;
+            else
+                actor->z -= FLOATSPEED;
+
+            actor->flags |= MF_INFLOAT;
+
+            return true;
+        }
+
+        if (!_g->numspechit)
+            return false;
+
+        actor->movedir = DI_NODIR;
+
+        /* if the special is not a door that can be opened, return false
+       *
+       * killough 8/9/98: this is what caused monsters to get stuck in
+       * doortracks, because it thought that the monster freed itself
+       * by opening a door, even if it was moving towards the doortrack,
+       * and not the door itself.
+       *
+       * killough 9/9/98: If a line blocking the monster is activated,
+       * return true 90% of the time. If a line blocking the monster is
+       * not activated, but some other line is, return false 90% of the
+       * time. A bit of randomness is needed to ensure it's free from
+       * lockups, but for most cases, it returns the correct result.
+       *
+       * Do NOT simply return false 1/4th of the time (causes monsters to
+       * back out when they shouldn't, and creates secondary stickiness).
+       */
+
+        for (good = false; _g->numspechit--; )
+            if (P_UseSpecialLine(actor, _g->spechit[_g->numspechit], 0))
+                good |= _g->spechit[_g->numspechit] == _g->blockline ? 1 : 2;
+
+        /* cph - compatibility maze here
+       * Boom v2.01 and orig. Doom return "good"
+       * Boom v2.02 and LxDoom return good && (P_Random(pr_trywalk)&3)
+       * MBF plays even more games
+       */
+        if (!good) return good;
+        return ((P_Random() >= 230) ^ (good & 1));
     }
-  else
-    actor->flags &= ~MF_INFLOAT;
+    else
+        actor->flags &= ~MF_INFLOAT;
 
-  if (!(actor->flags & MF_FLOAT))
-    actor->z = actor->floorz;
+    /* killough 11/98: fall more slowly, under gravity, if felldown==true */
+    if (!(actor->flags & MF_FLOAT) &&
+            (!_g->felldown))
+        actor->z = actor->floorz;
 
-  return true;
+    return true;
 }
 
 //
@@ -281,76 +339,157 @@ static boolean P_Move(mobj_t *actor)
 // an OpenDoor call is made to start it opening.
 //
 
-static boolean P_TryWalk(mobj_t *actor)
+static bool P_TryWalk(mobj_t *actor)
 {
-  if (!P_Move(actor))
-    return false;
-  actor->movecount = P_Random()&15;
-  return true;
+    if (!P_Move(actor))
+        return false;
+
+    actor->movecount = P_Random()&15;
+    return true;
 }
 
 //
 // P_NewChaseDir
 //
-/* Changed for the JT5295 port: MBF's part that keeps monsters away from dropoffs and friends is gone. */
 
 static void P_NewChaseDir(mobj_t *actor)
 {
-  const fixed_t deltax = actor->target->x - actor->x;
-  const fixed_t deltay = actor->target->y - actor->y;
-  int xdir, ydir, tdir;
-  int olddir = actor->movedir;
-  int turnaround = olddir;
+    const fixed_t deltax = actor->target->x - actor->x;
+    const fixed_t deltay = actor->target->y - actor->y;
+    const int olddir = actor->movedir;
+    const int turnaround = (olddir != DI_NODIR) ? (olddir ^ 4) : DI_NODIR;
+    unsigned int tried_dir = 0;
 
-  if (turnaround != DI_NODIR)         // find reverse direction
-    turnaround ^= 4;
+    if (actor->stuckcount > 0)
+    {
+        actor->stuckcount--;
+        return;
+    }
 
-  xdir =
-    deltax >  10*FRACUNIT ? DI_EAST :
-    deltax < -10*FRACUNIT ? DI_WEST : DI_NODIR;
+    // pick candidate directions
+    int xdir = (deltax >  10*FRACUNIT) ? DI_EAST :
+                                         (deltax < -10*FRACUNIT) ? DI_WEST : DI_NODIR;
 
-  ydir =
-    deltay < -10*FRACUNIT ? DI_SOUTH :
-    deltay >  10*FRACUNIT ? DI_NORTH : DI_NODIR;
+    int ydir = (deltay < -10*FRACUNIT) ? DI_SOUTH :
+                                         (deltay >  10*FRACUNIT) ? DI_NORTH : DI_NODIR;
 
-  // try direct route
-  if (xdir != DI_NODIR && ydir != DI_NODIR && turnaround !=
-      (actor->movedir = deltay < 0 ? deltax > 0 ? DI_SOUTHEAST : DI_SOUTHWEST :
-       deltax > 0 ? DI_NORTHEAST : DI_NORTHWEST) && P_TryWalk(actor))
-    return;
+    // try diagonal first
+    if (xdir != DI_NODIR && ydir != DI_NODIR)
+    {
+        actor->movedir = (deltay < 0) ?
+                    (deltax > 0 ? DI_SOUTHEAST : DI_SOUTHWEST) :
+                    (deltax > 0 ? DI_NORTHEAST : DI_NORTHWEST);
 
-  // try other directions
-  if (P_Random() > 200 || D_abs(deltay)>D_abs(deltax))
-    tdir = xdir, xdir = ydir, ydir = tdir;
+        if (actor->movedir != turnaround && P_TryWalk(actor))
+            return;
 
-  if ((xdir == turnaround ? xdir = DI_NODIR : xdir) != DI_NODIR &&
-      (actor->movedir = xdir, P_TryWalk(actor)))
-    return;         // either moved forward or attacked
+        tried_dir |= (1 << actor->movedir);
+    }
 
-  if ((ydir == turnaround ? ydir = DI_NODIR : ydir) != DI_NODIR &&
-      (actor->movedir = ydir, P_TryWalk(actor)))
-    return;
+    // maybe swap priorities
+    if (P_Random() > 200 || D_abs(deltay) > D_abs(deltax))
+    {
+        int tmp = xdir;
+        xdir = ydir;
+        ydir = tmp;
+    }
 
-  // there is no direct path to the player, so pick another direction.
-  if (olddir != DI_NODIR && (actor->movedir = olddir, P_TryWalk(actor)))
-    return;
+    // try xdir
+    if (xdir != DI_NODIR && xdir != turnaround)
+    {
+        actor->movedir = xdir;
 
-  // randomly determine direction of search
-  if (P_Random() & 1)
-  {
-      for (tdir = DI_EAST; tdir <= DI_SOUTHEAST; tdir++)
-          if (tdir != turnaround && (actor->movedir = tdir, P_TryWalk(actor)))
-              return;
-  }
-  else
-  {
-      for (tdir = DI_SOUTHEAST; tdir >= DI_EAST; tdir--)
-          if (tdir != turnaround && (actor->movedir = tdir, P_TryWalk(actor)))
-              return;
-  }
+        if (P_TryWalk(actor))
+            return;
 
-  if ((actor->movedir = turnaround) != DI_NODIR && !P_TryWalk(actor))
+        tried_dir |= (1 << xdir);
+    }
+
+    // try ydir
+    if (ydir != DI_NODIR && ydir != turnaround)
+    {
+        actor->movedir = ydir;
+
+        if (P_TryWalk(actor))
+            return;
+
+        tried_dir |= (1 << ydir);
+    }
+
+    // try olddir
+    if (olddir != DI_NODIR)
+    {
+        actor->movedir = olddir;
+
+        if (P_TryWalk(actor))
+            return;
+
+        tried_dir |= (1 << olddir);
+    }
+
+    // fallback: random order
+    if (P_Random() & 1)
+    {
+        for (int tdir = DI_EAST; tdir <= DI_SOUTHEAST; tdir++)
+        {
+            if (tdir != turnaround && !(tried_dir & (1 << tdir)))
+            {
+                actor->movedir = tdir;
+
+                if (P_TryWalk(actor))
+                    return;
+            }
+        }
+    }
+    else
+    {
+        for (int tdir = DI_SOUTHEAST; tdir >= DI_EAST; tdir--)
+        {
+            if (tdir != turnaround && !(tried_dir & (1 << tdir)))
+            {
+                actor->movedir = tdir;
+
+                if (P_TryWalk(actor))
+                    return;
+            }
+        }
+    }
+
+    // last resort: turnaround
+    if (turnaround != DI_NODIR)
+    {
+        actor->movedir = turnaround;
+
+        if (P_TryWalk(actor))
+            return;
+    }
+
     actor->movedir = DI_NODIR;
+    actor->stuckcount = P_Random() & 15;
+}
+
+//
+// P_IsVisible
+//
+// killough 9/9/98: whether a target is visible to a monster
+//
+
+static bool P_IsVisible(mobj_t *actor, mobj_t *mo, bool allaround)
+{
+    fixed_t dist = P_AproxDistance(mo->x-actor->x, mo->y-actor->y);
+
+    //Fix for icon of sin being blind, and having the others have bad depth perception ~Kippykip
+    if((dist > LOOKRANGE) && actor->type != MT_BOSSSPIT && actor->type != MT_CYBORG && actor->type != MT_SPIDER)
+        return false;
+
+    if (!allaround)
+    {
+        angle_t an = R_PointToAngle2(actor->x, actor->y, mo->x, mo->y) - actor->angle;
+
+        if (an > ANG90 && an < ANG270 && dist > MELEERANGE)
+            return false;
+    }
+    return P_CheckSight(actor, mo);
 }
 
 //
@@ -359,64 +498,71 @@ static void P_NewChaseDir(mobj_t *actor)
 // Returns true if a player is targeted.
 //
 
-/* Changed for the JT5295 port: as Doom 1.9, whose demos need it. GBADoom's monsters did not see further than 768 units, and kept to a player
- * they had seen for 60 tics even if something else hurt them. lastlook: Doom goes round its four players from there and gives up at the one before
- * it, so a monster that starts at the second place misses the only player, once. */
-static boolean P_LookForPlayers(mobj_t *actor, boolean allaround)
+static bool P_LookForPlayers(mobj_t *actor, bool allaround)
 {
-    const player_t *player = &_g->player;
-    const boolean miss = actor->lastlook == 1;
+    player_t *player;
 
-    if (!_g->playeringame)
-        return false;
-
-    actor->lastlook = 0;
-    if (miss)
-        return false;
-
-    if (player->health <= 0)
-        return false;               // dead
-
-    if (!allaround)
+    if(_g->playeringame)
     {
-        const angle_t an = R_PointToAngle2(actor->x, actor->y, player->mo->x, player->mo->y) - actor->angle;
+        player = &_g->player;
 
-        // if real close, react anyway
-        if (an > ANG90 && an < ANG270 && P_AproxDistance(player->mo->x-actor->x, player->mo->y-actor->y) > MELEERANGE)
+        if (player->health <= 0)
+            return false;               // dead
+
+        if (!P_IsVisible(actor, player->mo, allaround))
             return false;
+
+        P_SetTarget(&actor->target, player->mo);
+
+        /* killough 9/9/98: give monsters a threshold towards getting players
+               * (we don't want it to be too easy for a player with dogs :)
+               */
+        actor->threshold = 60;
+
+        return true;
     }
 
-    if (!P_CheckSight(actor, player->mo))
-        return false;
-
-    P_SetTarget(&actor->target, player->mo);
-    return true;
+    return false;
 }
+
+//
+// P_LookForTargets
+//
+// killough 9/5/98: look for targets to go after, depending on kind of monster
+//
+
+static bool P_LookForTargets(mobj_t *actor, int allaround)
+{
+    return P_LookForPlayers (actor, allaround);
+}
+
+
 
 //
 // A_KeenDie
 // DOOM II special, map 32.
 // Uses special tag 666.
 //
-void A_KeenDie(mobj_t* mo)
+void A_KeenDie(mobj_t* mo, void*)
 {
-  thinker_t *th;
-  line_t   junk;
+    thinker_t *th;
+    line_t   junk;
 
-  A_Fall(mo);
+    A_Fall(mo, NULL);
 
-  // scan the remaining thinkers to see if all Keens are dead
+    // scan the remaining thinkers to see if all Keens are dead
 
-  for (th = thinkercap.next ; th != &thinkercap ; th=th->next)
-    if (th->function == P_MobjThinker)
-      {
-        mobj_t *mo2 = (mobj_t *) th;
-        if (mo2 != mo && mo2->type == mo->type && mo2->health > 0)
-          return;                           // other Keen not dead
-      }
+    for (th = thinkercap.next ; th != &thinkercap ; th=th->next)
+        if (th->function == (think_t)P_MobjThinker || // any type can have A_KeenDie
+            th->function == (think_t)P_MobjBrainlessThinker)
+        {
+            mobj_t *mo2 = (mobj_t *) th;
+            if (mo2 != mo && mo2->type == mo->type && mo2->health > 0)
+                return;                           // other Keen not dead
+        }
 
-  junk.tag = 666;
-  EV_DoDoor(&junk,dopen);
+    junk.tag = 666;
+    EV_DoDoor(&junk,dopen);
 }
 
 
@@ -429,12 +575,12 @@ void A_KeenDie(mobj_t* mo)
 // Stay in state until a player is sighted.
 //
 
-void A_Look(mobj_t *actor)
+void A_Look(mobj_t *actor, void*)
 {
-    mobj_t *targ = actor->subsector->sector->soundtarget;
+    mobj_t *targ = actor->sector->soundtarget;
     actor->threshold = 0; // any shot will wake up
 
-    boolean seen = false;
+    bool seen = false;
 
     if (targ && (targ->flags & MF_SHOOTABLE) )
     {
@@ -442,9 +588,17 @@ void A_Look(mobj_t *actor)
 
         if ( actor->flags & MF_AMBUSH )
         {
-            /* Changed for the JT5295 port: at any distance, as in Doom. */
-            if (P_CheckSight (actor, actor->target))
-                seen = true;
+            fixed_t dist = P_AproxDistance(actor->x - targ->x, actor->y - targ->y);
+
+            if(dist <= LOOKRANGE)
+            {
+                if (P_CheckSight (actor, actor->target))
+                    seen = true;
+            }
+            else
+            {
+                return;
+            }
         }
         else
             seen = true;
@@ -492,7 +646,7 @@ void A_Look(mobj_t *actor)
 // so it tries to close as fast as possible
 //
 
-void A_Chase(mobj_t *actor)
+void A_Chase(mobj_t *actor, void*)
 {
     if (actor->reactiontime)
         actor->reactiontime--;
@@ -506,8 +660,8 @@ void A_Chase(mobj_t *actor)
     }
 
     /* turn towards movement direction if not there yet
-   * killough 9/7/98: keep facing towards target if strafing or backing out
-   */
+           * killough 9/7/98: keep facing towards target if strafing or backing out
+           */
 
     if (actor->movedir < 8)
     {
@@ -521,7 +675,7 @@ void A_Chase(mobj_t *actor)
 
     if (!actor->target || !(actor->target->flags&MF_SHOOTABLE))
     {
-        if (!P_LookForPlayers(actor,true)) // look for a new target
+        if (!P_LookForTargets(actor,true)) // look for a new target
             P_SetMobjState(actor, mobjinfo[actor->type].spawnstate); // no new target
         return;
     }
@@ -542,6 +696,10 @@ void A_Chase(mobj_t *actor)
             S_StartSound(actor, mobjinfo[actor->type].attacksound);
 
         P_SetMobjState(actor, mobjinfo[actor->type].meleestate);
+        /* killough 8/98: remember an attack
+              * cph - DEMOSYNC? */
+        if (!mobjinfo[actor->type].missilestate)
+            actor->flags |= MF_JUSTHIT;
         return;
     }
 
@@ -559,9 +717,6 @@ void A_Chase(mobj_t *actor)
         }
     }
 
-
-    /* Changed for the JT5295 port: here Boom's monsters look for another target from time to time; Doom's do so in a netgame only. */
-
     // chase towards player
     if (--actor->movecount<0 || !P_Move(actor))
         P_NewChaseDir(actor);
@@ -574,17 +729,17 @@ void A_Chase(mobj_t *actor)
 //
 // A_FaceTarget
 //
-void A_FaceTarget(mobj_t *actor)
+void A_FaceTarget(mobj_t *actor, void*)
 {
-  if (!actor->target)
-    return;
-  actor->flags &= ~MF_AMBUSH;
-  actor->angle = R_PointToAngle2(actor->x, actor->y,
-                                 actor->target->x, actor->target->y);
-  if (actor->target->flags & MF_SHADOW)
+    if (!actor->target)
+        return;
+    actor->flags &= ~MF_AMBUSH;
+    actor->angle = R_PointToAngle2(actor->x, actor->y,
+                                   actor->target->x, actor->target->y);
+    if (actor->target->flags & MF_SHADOW)
     { // killough 5/5/98: remove dependence on order of evaluation:
-      int t = P_Random();
-      actor->angle += (t-P_Random())<<21;
+        int t = P_Random();
+        actor->angle += (t-P_Random())<<21;
     }
 }
 
@@ -592,288 +747,288 @@ void A_FaceTarget(mobj_t *actor)
 // A_PosAttack
 //
 
-void A_PosAttack(mobj_t *actor)
+void A_PosAttack(mobj_t *actor, void*)
 {
-  int angle, damage, slope, t;
+    int angle, damage, slope, t;
 
-  if (!actor->target)
-    return;
-  A_FaceTarget(actor);
-  angle = actor->angle;
-  slope = P_AimLineAttack(actor, angle, MISSILERANGE);
-  S_StartSound(actor, sfx_pistol);
+    if (!actor->target)
+        return;
+    A_FaceTarget(actor, NULL);
+    angle = actor->angle;
+    slope = P_AimLineAttack(actor, angle, MISSILERANGE);
+    S_StartSound(actor, sfx_pistol);
 
-  // killough 5/5/98: remove dependence on order of evaluation:
-  t = P_Random();
-  angle += (t - P_Random())<<20;
-  damage = (P_Random()%5 + 1)*3;
-  P_LineAttack(actor, angle, MISSILERANGE, slope, damage);
+    // killough 5/5/98: remove dependence on order of evaluation:
+    t = P_Random();
+    angle += (t - P_Random())<<20;
+    damage = (P_Random()%5 + 1)*3;
+    P_LineAttack(actor, angle, MISSILERANGE, slope, damage);
 }
 
-void A_SPosAttack(mobj_t* actor)
+void A_SPosAttack(mobj_t* actor, void*)
 {
-  int i, bangle, slope;
+    int i, bangle, slope;
 
-  if (!actor->target)
-    return;
-  S_StartSound(actor, sfx_shotgn);
-  A_FaceTarget(actor);
-  bangle = actor->angle;
-  slope = P_AimLineAttack(actor, bangle, MISSILERANGE);
-  for (i=0; i<3; i++)
+    if (!actor->target)
+        return;
+    S_StartSound(actor, sfx_shotgn);
+    A_FaceTarget(actor, NULL);
+    bangle = actor->angle;
+    slope = P_AimLineAttack(actor, bangle, MISSILERANGE);
+    for (i=0; i<3; i++)
     {  // killough 5/5/98: remove dependence on order of evaluation:
-      int t = P_Random();
-      int angle = bangle + ((t - P_Random())<<20);
-      int damage = ((P_Random()%5)+1)*3;
-      P_LineAttack(actor, angle, MISSILERANGE, slope, damage);
+        int t = P_Random();
+        int angle = bangle + ((t - P_Random())<<20);
+        int damage = ((P_Random()%5)+1)*3;
+        P_LineAttack(actor, angle, MISSILERANGE, slope, damage);
     }
 }
 
-void A_CPosAttack(mobj_t *actor)
+void A_CPosAttack(mobj_t *actor, void*)
 {
-  int angle, bangle, damage, slope, t;
+    int angle, bangle, damage, slope, t;
 
-  if (!actor->target)
-    return;
-  S_StartSound(actor, sfx_shotgn);
-  A_FaceTarget(actor);
-  bangle = actor->angle;
-  slope = P_AimLineAttack(actor, bangle, MISSILERANGE);
+    if (!actor->target)
+        return;
+    S_StartSound(actor, sfx_shotgn);
+    A_FaceTarget(actor, NULL);
+    bangle = actor->angle;
+    slope = P_AimLineAttack(actor, bangle, MISSILERANGE);
 
-  // killough 5/5/98: remove dependence on order of evaluation:
-  t = P_Random();
-  angle = bangle + ((t - P_Random())<<20);
-  damage = ((P_Random()%5)+1)*3;
-  P_LineAttack(actor, angle, MISSILERANGE, slope, damage);
+    // killough 5/5/98: remove dependence on order of evaluation:
+    t = P_Random();
+    angle = bangle + ((t - P_Random())<<20);
+    damage = ((P_Random()%5)+1)*3;
+    P_LineAttack(actor, angle, MISSILERANGE, slope, damage);
 }
 
-void A_CPosRefire(mobj_t *actor)
+void A_CPosRefire(mobj_t *actor, void*)
 {
-  // keep firing unless target got out of sight
-  A_FaceTarget(actor);
+    // keep firing unless target got out of sight
+    A_FaceTarget(actor, NULL);
 
-  if (P_Random() < 40)
-    return;
+    if (P_Random() < 40)
+        return;
 
-  if (!actor->target || actor->target->health <= 0
-      || !P_CheckSight(actor, actor->target))
-    P_SetMobjState(actor, mobjinfo[actor->type].seestate);
+    if (!actor->target || actor->target->health <= 0
+        || !P_CheckSight(actor, actor->target))
+        P_SetMobjState(actor, mobjinfo[actor->type].seestate);
 }
 
-void A_SpidRefire(mobj_t* actor)
+void A_SpidRefire(mobj_t* actor, void*)
 {
-  // keep firing unless target got out of sight
-  A_FaceTarget(actor);
+    // keep firing unless target got out of sight
+    A_FaceTarget(actor, NULL);
 
-  if (P_Random() < 10)
-    return;
+    if (P_Random() < 10)
+        return;
 
-  if (!actor->target || actor->target->health <= 0
-      || !P_CheckSight(actor, actor->target))
-    P_SetMobjState(actor, mobjinfo[actor->type].seestate);
+    if (!actor->target || actor->target->health <= 0
+        || !P_CheckSight(actor, actor->target))
+        P_SetMobjState(actor, mobjinfo[actor->type].seestate);
 }
 
-void A_BspiAttack(mobj_t *actor)
+void A_BspiAttack(mobj_t *actor, void*)
 {
-  if (!actor->target)
-    return;
-  A_FaceTarget(actor);
-  P_SpawnMissile(actor, actor->target, MT_ARACHPLAZ);  // launch a missile
+    if (!actor->target)
+        return;
+    A_FaceTarget(actor, NULL);
+    P_SpawnMissile(actor, actor->target, MT_ARACHPLAZ);  // launch a missile
 }
 
 //
 // A_TroopAttack
 //
 
-void A_TroopAttack(mobj_t *actor)
+void A_TroopAttack(mobj_t *actor, void*)
 {
-  if (!actor->target)
-    return;
-  A_FaceTarget(actor);
-  if (P_CheckMeleeRange(actor))
+    if (!actor->target)
+        return;
+    A_FaceTarget(actor, NULL);
+    if (P_CheckMeleeRange(actor))
     {
-      int damage;
-      S_StartSound(actor, sfx_claw);
-      damage = (P_Random()%8+1)*3;
-      P_DamageMobj(actor->target, actor, actor, damage);
-      return;
+        int damage;
+        S_StartSound(actor, sfx_claw);
+        damage = (P_Random()%8+1)*3;
+        P_DamageMobj(actor->target, actor, actor, damage);
+        return;
     }
-  P_SpawnMissile(actor, actor->target, MT_TROOPSHOT);  // launch a missile
+    P_SpawnMissile(actor, actor->target, MT_TROOPSHOT);  // launch a missile
 }
 
-void A_SargAttack(mobj_t *actor)
+void A_SargAttack(mobj_t *actor, void*)
 {
-  if (!actor->target)
-    return;
-  A_FaceTarget(actor);
-  if (P_CheckMeleeRange(actor))
+    if (!actor->target)
+        return;
+    A_FaceTarget(actor, NULL);
+    if (P_CheckMeleeRange(actor))
     {
-      int damage = ((P_Random()%10)+1)*4;
-      P_DamageMobj(actor->target, actor, actor, damage);
+        int damage = ((P_Random()%10)+1)*4;
+        P_DamageMobj(actor->target, actor, actor, damage);
     }
 }
 
-void A_HeadAttack(mobj_t *actor)
+void A_HeadAttack(mobj_t *actor, void*)
 {
-  if (!actor->target)
-    return;
-  A_FaceTarget (actor);
-  if (P_CheckMeleeRange(actor))
+    if (!actor->target)
+        return;
+    A_FaceTarget (actor, NULL);
+    if (P_CheckMeleeRange(actor))
     {
-      int damage = (P_Random()%6+1)*10;
-      P_DamageMobj(actor->target, actor, actor, damage);
-      return;
+        int damage = (P_Random()%6+1)*10;
+        P_DamageMobj(actor->target, actor, actor, damage);
+        return;
     }
-  P_SpawnMissile(actor, actor->target, MT_HEADSHOT);  // launch a missile
+    P_SpawnMissile(actor, actor->target, MT_HEADSHOT);  // launch a missile
 }
 
-void A_CyberAttack(mobj_t *actor)
+void A_CyberAttack(mobj_t *actor, void*)
 {
-  if (!actor->target)
-    return;
-  A_FaceTarget(actor);
-  S_StartSound(actor, sfx_rlaunc);
-  P_SpawnMissile(actor, actor->target, MT_ROCKET);
+    if (!actor->target)
+        return;
+    A_FaceTarget(actor, NULL);
+    S_StartSound(actor, sfx_rlaunc);
+    P_SpawnMissile(actor, actor->target, MT_ROCKET);
 }
 
-void A_BruisAttack(mobj_t *actor)
+void A_BruisAttack(mobj_t *actor, void*)
 {
-  if (!actor->target)
-    return;
-  if (P_CheckMeleeRange(actor))
+    if (!actor->target)
+        return;
+    if (P_CheckMeleeRange(actor))
     {
-      int damage;
-      S_StartSound(actor, sfx_claw);
-      damage = (P_Random()%8+1)*10;
-      P_DamageMobj(actor->target, actor, actor, damage);
-      return;
+        int damage;
+        S_StartSound(actor, sfx_claw);
+        damage = (P_Random()%8+1)*10;
+        P_DamageMobj(actor->target, actor, actor, damage);
+        return;
     }
-  P_SpawnMissile(actor, actor->target, MT_BRUISERSHOT);  // launch a missile
+    P_SpawnMissile(actor, actor->target, MT_BRUISERSHOT);  // launch a missile
 }
 
 //
 // A_SkelMissile
 //
 
-void A_SkelMissile(mobj_t *actor)
+void A_SkelMissile(mobj_t *actor, void*)
 {
-  mobj_t *mo;
+    mobj_t *mo;
 
-  if (!actor->target)
-    return;
+    if (!actor->target)
+        return;
 
-  A_FaceTarget (actor);
-  actor->z += 16*FRACUNIT;      // so missile spawns higher
-  mo = P_SpawnMissile (actor, actor->target, MT_TRACER);
-  actor->z -= 16*FRACUNIT;      // back to normal
+    A_FaceTarget (actor, NULL);
+    actor->z += 16*FRACUNIT;      // so missile spawns higher
+    mo = P_SpawnMissile (actor, actor->target, MT_TRACER);
+    actor->z -= 16*FRACUNIT;      // back to normal
 
-  mo->x += mo->momx;
-  mo->y += mo->momy;
-  P_SetTarget(&mo->tracer, actor->target);
+    mo->x += mo->momx;
+    mo->y += mo->momy;
+    P_SetTarget(&mo->tracer, actor->target);
 }
 
 static const int TRACEANGLE = 0xc000000;
 
-void A_Tracer(mobj_t *actor)
+void A_Tracer(mobj_t *actor, void*)
 {
-  angle_t       exact;
-  fixed_t       dist;
-  fixed_t       slope;
-  mobj_t        *dest;
-  mobj_t        *th;
+    angle_t       exact;
+    fixed_t       dist;
+    fixed_t       slope;
+    mobj_t        *dest;
+    mobj_t        *th;
 
-  /* killough 1/18/98: this is why some missiles do not have smoke
-   * and some do. Also, internal demos start at random gametics, thus
-   * the bug in which revenants cause internal demos to go out of sync.
-   *
-   * killough 3/6/98: fix revenant internal demo bug by subtracting
-   * levelstarttic from gametic.
-   *
-   * killough 9/29/98: use new "basetic" so that demos stay in sync
-   * during pauses and menu activations, while retaining old demo sync.
-   *
-   * leveltime would have been better to use to start with in Doom, but
-   * since old demos were recorded using gametic, we must stick with it,
-   * and improvise around it (using leveltime causes desync across levels).
-   */
+    /* killough 1/18/98: this is why some missiles do not have smoke
+           * and some do. Also, internal demos start at random gametics, thus
+           * the bug in which revenants cause internal demos to go out of sync.
+           *
+           * killough 3/6/98: fix revenant internal demo bug by subtracting
+           * levelstarttic from gametic.
+           *
+           * killough 9/29/98: use new "basetic" so that demos stay in sync
+           * during pauses and menu activations, while retaining old demo sync.
+           *
+           * leveltime would have been better to use to start with in Doom, but
+           * since old demos were recorded using gametic, we must stick with it,
+           * and improvise around it (using leveltime causes desync across levels).
+           */
 
-  if ((_g->gametic-_g->basetic) & 3)
-    return;
+    if ((_g->gametic-_g->basetic) & 3)
+        return;
 
-  // spawn a puff of smoke behind the rocket
-  P_SpawnPuff(actor->x, actor->y, actor->z);
+    // spawn a puff of smoke behind the rocket
+    P_SpawnPuff(actor->x, actor->y, actor->z);
 
-  th = P_SpawnMobj (actor->x-actor->momx,
-                    actor->y-actor->momy,
-                    actor->z, MT_SMOKE);
+    th = P_SpawnMobj (actor->x-actor->momx,
+                     actor->y-actor->momy,
+                     actor->z, MT_SMOKE);
 
-  th->momz = FRACUNIT;
-  th->tics -= P_Random() & 3;
-  if (th->tics < 1)
-    th->tics = 1;
+    th->momz = FRACUNIT;
+    th->tics -= P_Random() & 3;
+    if (th->tics < 1)
+        th->tics = 1;
 
-  // adjust direction
-  dest = actor->tracer;
+    // adjust direction
+    dest = actor->tracer;
 
-  if (!dest || dest->health <= 0)
-    return;
+    if (!dest || dest->health <= 0)
+        return;
 
-  // change angle
-  exact = R_PointToAngle2(actor->x, actor->y, dest->x, dest->y);
+    // change angle
+    exact = R_PointToAngle2(actor->x, actor->y, dest->x, dest->y);
 
-  if (exact != actor->angle) {
-    if (exact - actor->angle > 0x80000000)
-      {
-        actor->angle -= TRACEANGLE;
-        if (exact - actor->angle < 0x80000000)
-          actor->angle = exact;
-      }
-    else
-      {
-        actor->angle += TRACEANGLE;
+    if (exact != actor->angle) {
         if (exact - actor->angle > 0x80000000)
-          actor->angle = exact;
-      }
-  }
+        {
+            actor->angle -= TRACEANGLE;
+            if (exact - actor->angle < 0x80000000)
+                actor->angle = exact;
+        }
+        else
+        {
+            actor->angle += TRACEANGLE;
+            if (exact - actor->angle > 0x80000000)
+                actor->angle = exact;
+        }
+    }
 
-  exact = actor->angle>>ANGLETOFINESHIFT;
-  actor->momx = FixedMul(mobjinfo[actor->type].speed, finecosine[exact]);
-  actor->momy = FixedMul(mobjinfo[actor->type].speed, finesine[exact]);
+    exact = actor->angle>>ANGLETOFINESHIFT;
+    actor->momx = FixedMul(mobjinfo[actor->type].speed, finecosine[exact]);
+    actor->momy = FixedMul(mobjinfo[actor->type].speed, finesine[exact]);
 
-  // change slope
-  dist = P_AproxDistance(dest->x - actor->x, dest->y - actor->y);
+    // change slope
+    dist = P_AproxDistance(dest->x - actor->x, dest->y - actor->y);
 
-  dist = dist / mobjinfo[actor->type].speed;
+    dist = dist / mobjinfo[actor->type].speed;
 
-  if (dist < 1)
-    dist = 1;
+    if (dist < 1)
+        dist = 1;
 
-  slope = (dest->z+40*FRACUNIT - actor->z) / dist;
+    slope = (dest->z+40*FRACUNIT - actor->z) / dist;
 
-  if (slope < actor->momz)
-    actor->momz -= FRACUNIT/8;
-  else
-    actor->momz += FRACUNIT/8;
+    if (slope < actor->momz)
+        actor->momz -= FRACUNIT/8;
+    else
+        actor->momz += FRACUNIT/8;
 }
 
-void A_SkelWhoosh(mobj_t *actor)
+void A_SkelWhoosh(mobj_t *actor, void*)
 {
-  if (!actor->target)
-    return;
-  A_FaceTarget(actor);
-  S_StartSound(actor,sfx_skeswg);
+    if (!actor->target)
+        return;
+    A_FaceTarget(actor, NULL);
+    S_StartSound(actor,sfx_skeswg);
 }
 
-void A_SkelFist(mobj_t *actor)
+void A_SkelFist(mobj_t *actor, void*)
 {
-  if (!actor->target)
-    return;
-  A_FaceTarget(actor);
-  if (P_CheckMeleeRange(actor))
+    if (!actor->target)
+        return;
+    A_FaceTarget(actor, NULL);
+    if (P_CheckMeleeRange(actor))
     {
-      int damage = ((P_Random()%10)+1)*6;
-      S_StartSound(actor, sfx_skepch);
-      P_DamageMobj(actor->target, actor, actor, damage);
+        int damage = ((P_Random()%10)+1)*6;
+        S_StartSound(actor, sfx_skepch);
+        P_DamageMobj(actor->target, actor, actor, damage);
     }
 }
 
@@ -883,10 +1038,10 @@ void A_SkelFist(mobj_t *actor)
 //
 
 
-static boolean PIT_VileCheck(mobj_t *thing)
+static bool PIT_VileCheck(mobj_t *thing)
 {
     int     maxdist;
-    boolean check;
+    bool check;
 
     if (!(thing->flags & MF_CORPSE) )
         return true;        // not a monster
@@ -921,7 +1076,7 @@ static boolean PIT_VileCheck(mobj_t *thing)
     int radius = _g->corpsehit->radius; // save temporarily
 
     _g->corpsehit->height = mobjinfo[_g->corpsehit->type].height;
-    _g->corpsehit->radius = mobjinfo[_g->corpsehit->type].radius;
+    _g->corpsehit->radius = mobjinfo[_g->corpsehit->type].radius >> FRACBITS;
     _g->corpsehit->flags |= MF_SOLID;
 
     check = P_CheckPosition(_g->corpsehit,_g->corpsehit->x,_g->corpsehit->y);
@@ -929,7 +1084,7 @@ static boolean PIT_VileCheck(mobj_t *thing)
     _g->corpsehit->height = height; // restore
     _g->corpsehit->radius = radius; // restore                      //   ^
     _g->corpsehit->flags &= ~MF_SOLID;
-                                                          //   |
+    //   |
     // phares
     if (!check)
         return true;              // doesn't fit here
@@ -942,7 +1097,7 @@ static boolean PIT_VileCheck(mobj_t *thing)
 // Check for ressurecting a body
 //
 
-void A_VileChase(mobj_t* actor)
+void A_VileChase(mobj_t* actor, void*)
 {
     int xl, xh;
     int yl, yh;
@@ -952,9 +1107,9 @@ void A_VileChase(mobj_t* actor)
     {
         // check for corpses to raise
         _g->viletryx =
-                actor->x + mobjinfo[actor->type].speed*xspeed[actor->movedir];
+            actor->x + mobjinfo[actor->type].speed*xspeed[actor->movedir];
         _g->viletryy =
-                actor->y + mobjinfo[actor->type].speed*yspeed[actor->movedir];
+            actor->y + mobjinfo[actor->type].speed*yspeed[actor->movedir];
 
         xl = (_g->viletryx - _g->bmaporgx - MAXRADIUS*2)>>MAPBLOCKSHIFT;
         xh = (_g->viletryx - _g->bmaporgx + MAXRADIUS*2)>>MAPBLOCKSHIFT;
@@ -975,7 +1130,7 @@ void A_VileChase(mobj_t* actor)
                     // got one!
                     mobj_t* temp = actor->target;
                     actor->target = _g->corpsehit;
-                    A_FaceTarget(actor);
+                    A_FaceTarget(actor, NULL);
                     actor->target = temp;
 
                     P_SetMobjState(actor, S_VILE_HEAL1);
@@ -983,18 +1138,14 @@ void A_VileChase(mobj_t* actor)
                     info = &mobjinfo[_g->corpsehit->type];
 
                     P_SetMobjState(_g->corpsehit,info->raisestate);
+                    P_WakeMobj(_g->corpsehit); // before flags lose MF_CORPSE
 
                     _g->corpsehit->height = info->height; // fix Ghost bug
-                    _g->corpsehit->radius = info->radius; // fix Ghost bug
+                    _g->corpsehit->radius = info->radius >> FRACBITS; // fix Ghost bug
 
-                    /* killough 7/18/98:
-                    * friendliness is transferred from AV to raised corpse
-                    */
+                    // Keep MF_POOLED so P_RemoveThing doesn't Z_Free a thingPool entry.
                     _g->corpsehit->flags =
-                            (info->flags & ~MF_FRIEND) | (actor->flags & MF_FRIEND);
-
-                    if (!((_g->corpsehit->flags ^ MF_COUNTKILL) & (MF_FRIEND | MF_COUNTKILL)))
-                        _g->totallive++;
+                        (info->flags & ~MF_DRAWANIM) | (_g->corpsehit->flags & MF_POOLED);
 
                     _g->corpsehit->health = info->spawnhealth;
                     P_SetTarget(&_g->corpsehit->target, NULL);  // killough 11/98
@@ -1008,16 +1159,16 @@ void A_VileChase(mobj_t* actor)
             }
         }
     }
-    A_Chase(actor);  // Return to normal attack.
+    A_Chase(actor, NULL);  // Return to normal attack.
 }
 
 //
 // A_VileStart
 //
 
-void A_VileStart(mobj_t *actor)
+void A_VileStart(mobj_t *actor, void*)
 {
-  S_StartSound(actor, sfx_vilatk);
+    S_StartSound(actor, sfx_vilatk);
 }
 
 //
@@ -1025,37 +1176,37 @@ void A_VileStart(mobj_t *actor)
 // Keep fire in front of player unless out of sight
 //
 
-void A_StartFire(mobj_t *actor)
+void A_StartFire(mobj_t *actor, void*)
 {
-  S_StartSound(actor,sfx_flamst);
-  A_Fire(actor);
+    S_StartSound(actor,sfx_flamst);
+    A_Fire(actor, NULL);
 }
 
-void A_FireCrackle(mobj_t* actor)
+void A_FireCrackle(mobj_t* actor, void*)
 {
-  S_StartSound(actor,sfx_flame);
-  A_Fire(actor);
+    S_StartSound(actor,sfx_flame);
+    A_Fire(actor, NULL);
 }
 
-void A_Fire(mobj_t *actor)
+void A_Fire(mobj_t *actor, void*)
 {
-  unsigned an;
-  mobj_t *dest = actor->tracer;
+    unsigned an;
+    mobj_t *dest = actor->tracer;
 
-  if (!dest)
-    return;
+    if (!dest)
+        return;
 
-  // don't move it if the vile lost sight
-  if (!P_CheckSight(actor->target, dest) )
-    return;
+    // don't move it if the vile lost sight
+    if (!P_CheckSight(actor->target, dest) )
+        return;
 
-  an = dest->angle >> ANGLETOFINESHIFT;
+    an = dest->angle >> ANGLETOFINESHIFT;
 
-  P_UnsetThingPosition(actor);
-  actor->x = dest->x + FixedMul(24*FRACUNIT, finecosine[an]);
-  actor->y = dest->y + FixedMul(24*FRACUNIT, finesine[an]);
-  actor->z = dest->z;
-  P_SetThingPosition(actor);
+    P_UnsetThingPosition(actor);
+    actor->x = dest->x + FixedMul(24*FRACUNIT, finecosine[an]);
+    actor->y = dest->y + FixedMul(24*FRACUNIT, finesine[an]);
+    actor->z = dest->z;
+    P_SetThingPosition(actor);
 }
 
 //
@@ -1063,56 +1214,57 @@ void A_Fire(mobj_t *actor)
 // Spawn the hellfire
 //
 
-void A_VileTarget(mobj_t *actor)
+void A_VileTarget(mobj_t *actor, void*)
 {
-  mobj_t *fog;
+    mobj_t *fog;
 
-  if (!actor->target)
-    return;
+    if (!actor->target)
+        return;
 
-  A_FaceTarget(actor);
+    A_FaceTarget(actor, NULL);
 
-  // killough 12/98: fix Vile fog coordinates // CPhipps - compatibility optioned
-  fog = P_SpawnMobj(actor->target->x, actor->target->y, actor->target->z,MT_FIRE);
+    // killough 12/98: fix Vile fog coordinates // CPhipps - compatibility optioned
+    fog = P_SpawnMobj(actor->target->x, actor->target->y, actor->target->z,MT_FIRE);
 
-  P_SetTarget(&actor->tracer, fog);
-  P_SetTarget(&fog->target, actor);
-  P_SetTarget(&fog->tracer, actor->target);
-  A_Fire(fog);
+    P_SetTarget(&actor->tracer, fog);
+    P_SetTarget(&fog->target, actor);
+    P_SetTarget(&fog->tracer, actor->target);
+    A_Fire(fog, NULL);
 }
 
 //
 // A_VileAttack
 //
 
-void A_VileAttack(mobj_t *actor)
+void A_VileAttack(mobj_t *actor, void*)
 {
-  mobj_t *fire;
-  int    an;
+    mobj_t *fire;
+    int    an;
 
-  if (!actor->target)
-    return;
+    if (!actor->target)
+        return;
 
-  A_FaceTarget(actor);
+    A_FaceTarget(actor, NULL);
 
-  if (!P_CheckSight(actor, actor->target))
-    return;
+    if (!P_CheckSight(actor, actor->target))
+        return;
 
-  S_StartSound(actor, sfx_barexp);
-  P_DamageMobj(actor->target, actor, actor, 20);
-  actor->target->momz = 1000*FRACUNIT/mobjinfo[actor->target->type].mass;
+    S_StartSound(actor, sfx_barexp);
+    P_DamageMobj(actor->target, actor, actor, 20);
+    actor->target->momz = 1000*FRACUNIT/mobjinfo[actor->target->type].mass;
+    P_WakeMobj(actor->target); // a corpse at rest flies too
 
-  an = actor->angle >> ANGLETOFINESHIFT;
+    an = actor->angle >> ANGLETOFINESHIFT;
 
-  fire = actor->tracer;
+    fire = actor->tracer;
 
-  if (!fire)
-    return;
+    if (!fire)
+        return;
 
-  // move the fire between the vile and the player
-  fire->x = actor->target->x - FixedMul (24*FRACUNIT, finecosine[an]);
-  fire->y = actor->target->y - FixedMul (24*FRACUNIT, finesine[an]);
-  P_RadiusAttack(fire, actor, 70);
+    // move the fire between the vile and the player
+    fire->x = actor->target->x - FixedMul (24*FRACUNIT, finecosine[an]);
+    fire->y = actor->target->y - FixedMul (24*FRACUNIT, finesine[an]);
+    P_RadiusAttack(fire, actor, 70);
 }
 
 //
@@ -1124,75 +1276,75 @@ void A_VileAttack(mobj_t *actor)
 
 #define FATSPREAD       (ANG90/8)
 
-void A_FatRaise(mobj_t *actor)
+void A_FatRaise(mobj_t *actor, void*)
 {
-  A_FaceTarget(actor);
-  S_StartSound(actor, sfx_manatk);
+    A_FaceTarget(actor, NULL);
+    S_StartSound(actor, sfx_manatk);
 }
 
-void A_FatAttack1(mobj_t *actor)
+void A_FatAttack1(mobj_t *actor, void*)
 {
-  mobj_t *mo;
-  int    an;
+    mobj_t *mo;
+    int    an;
 
-  if (!actor->target)
-    return;
+    if (!actor->target)
+        return;
 
-  A_FaceTarget(actor);
+    A_FaceTarget(actor, NULL);
 
-  // Change direction  to ...
-  actor->angle += FATSPREAD;
+    // Change direction  to ...
+    actor->angle += FATSPREAD;
 
-  P_SpawnMissile(actor, actor->target, MT_FATSHOT);
+    P_SpawnMissile(actor, actor->target, MT_FATSHOT);
 
-  mo = P_SpawnMissile (actor, actor->target, MT_FATSHOT);
-  mo->angle += FATSPREAD;
-  an = mo->angle >> ANGLETOFINESHIFT;
-  mo->momx = FixedMul(mobjinfo[mo->type].speed, finecosine[an]);
-  mo->momy = FixedMul(mobjinfo[mo->type].speed, finesine[an]);
+    mo = P_SpawnMissile (actor, actor->target, MT_FATSHOT);
+    mo->angle += FATSPREAD;
+    an = mo->angle >> ANGLETOFINESHIFT;
+    mo->momx = FixedMul(mobjinfo[mo->type].speed, finecosine[an]);
+    mo->momy = FixedMul(mobjinfo[mo->type].speed, finesine[an]);
 }
 
-void A_FatAttack2(mobj_t *actor)
+void A_FatAttack2(mobj_t *actor, void*)
 {
-  mobj_t *mo;
-  int    an;
+    mobj_t *mo;
+    int    an;
 
-  if (!actor->target)
-    return;
+    if (!actor->target)
+        return;
 
-  A_FaceTarget(actor);
-  // Now here choose opposite deviation.
-  actor->angle -= FATSPREAD;
-  P_SpawnMissile(actor, actor->target, MT_FATSHOT);
+    A_FaceTarget(actor, NULL);
+    // Now here choose opposite deviation.
+    actor->angle -= FATSPREAD;
+    P_SpawnMissile(actor, actor->target, MT_FATSHOT);
 
-  mo = P_SpawnMissile(actor, actor->target, MT_FATSHOT);
-  mo->angle -= FATSPREAD*2;
-  an = mo->angle >> ANGLETOFINESHIFT;
-  mo->momx = FixedMul(mobjinfo[mo->type].speed, finecosine[an]);
-  mo->momy = FixedMul(mobjinfo[mo->type].speed, finesine[an]);
+    mo = P_SpawnMissile(actor, actor->target, MT_FATSHOT);
+    mo->angle -= FATSPREAD*2;
+    an = mo->angle >> ANGLETOFINESHIFT;
+    mo->momx = FixedMul(mobjinfo[mo->type].speed, finecosine[an]);
+    mo->momy = FixedMul(mobjinfo[mo->type].speed, finesine[an]);
 }
 
-void A_FatAttack3(mobj_t *actor)
+void A_FatAttack3(mobj_t *actor, void*)
 {
-  mobj_t *mo;
-  int    an;
+    mobj_t *mo;
+    int    an;
 
-  if (!actor->target)
-    return;
+    if (!actor->target)
+        return;
 
-  A_FaceTarget(actor);
+    A_FaceTarget(actor, NULL);
 
-  mo = P_SpawnMissile(actor, actor->target, MT_FATSHOT);
-  mo->angle -= FATSPREAD/2;
-  an = mo->angle >> ANGLETOFINESHIFT;
-  mo->momx = FixedMul(mobjinfo[mo->type].speed, finecosine[an]);
-  mo->momy = FixedMul(mobjinfo[mo->type].speed, finesine[an]);
+    mo = P_SpawnMissile(actor, actor->target, MT_FATSHOT);
+    mo->angle -= FATSPREAD/2;
+    an = mo->angle >> ANGLETOFINESHIFT;
+    mo->momx = FixedMul(mobjinfo[mo->type].speed, finecosine[an]);
+    mo->momy = FixedMul(mobjinfo[mo->type].speed, finesine[an]);
 
-  mo = P_SpawnMissile(actor, actor->target, MT_FATSHOT);
-  mo->angle += FATSPREAD/2;
-  an = mo->angle >> ANGLETOFINESHIFT;
-  mo->momx = FixedMul(mobjinfo[mo->type].speed, finecosine[an]);
-  mo->momy = FixedMul(mobjinfo[mo->type].speed, finesine[an]);
+    mo = P_SpawnMissile(actor, actor->target, MT_FATSHOT);
+    mo->angle += FATSPREAD/2;
+    an = mo->angle >> ANGLETOFINESHIFT;
+    mo->momx = FixedMul(mobjinfo[mo->type].speed, finecosine[an]);
+    mo->momy = FixedMul(mobjinfo[mo->type].speed, finesine[an]);
 }
 
 
@@ -1202,29 +1354,30 @@ void A_FatAttack3(mobj_t *actor)
 //
 #define SKULLSPEED              (20*FRACUNIT)
 
-void A_SkullAttack(mobj_t *actor)
+void A_SkullAttack(mobj_t *actor, void*)
 {
-  mobj_t  *dest;
-  angle_t an;
-  int     dist;
+    mobj_t  *dest;
+    angle_t an;
+    int     dist;
 
-  if (!actor->target)
-    return;
+    if (!actor->target)
+        return;
 
-  dest = actor->target;
-  actor->flags |= MF_SKULLFLY;
+    dest = actor->target;
+    actor->flags |= MF_SKULLFLY;
 
-  S_StartSound(actor, mobjinfo[actor->type].attacksound);
-  A_FaceTarget(actor);
-  an = actor->angle >> ANGLETOFINESHIFT;
-  actor->momx = FixedMul(SKULLSPEED, finecosine[an]);
-  actor->momy = FixedMul(SKULLSPEED, finesine[an]);
-  dist = P_AproxDistance(dest->x - actor->x, dest->y - actor->y);
-  dist = dist / SKULLSPEED;
+    S_StartSound(actor, mobjinfo[actor->type].attacksound);
+    A_FaceTarget(actor, NULL);
+    an = actor->angle >> ANGLETOFINESHIFT;
+    actor->momx = FixedMul(SKULLSPEED, finecosine[an]);
+    actor->momy = FixedMul(SKULLSPEED, finesine[an]);
+    dist = P_AproxDistance(dest->x - actor->x, dest->y - actor->y);
+    dist = dist / SKULLSPEED;
 
-  if (dist < 1)
-    dist = 1;
-  actor->momz = (dest->z+(dest->height>>1) - actor->z) / dist;
+    if (dist < 1)
+        dist = 1;
+    actor->momz = (dest->z+(dest->height>>1) - actor->z) / dist;
+    P_WakeMobj(actor);
 }
 
 //
@@ -1254,14 +1407,23 @@ static void A_PainShootSkull(mobj_t *actor, angle_t angle)
     z = actor->z + 8*FRACUNIT;
     //   V
 
+    // Check whether the Lost Soul is being fired through a 1-sided
+    // wall or an impassible line, or a "monsters can't cross" line.
+    // If it is, then we don't allow the spawn. This is a bug fix, but
+    // it should be considered an enhancement, since it may disturb
+    // existing demos, so don't do it in compatibility mode.
+
+    if (Check_Sides(actor,x,y))
+        return;
+
     newmobj = P_SpawnMobj(x, y, z, MT_SKULL);
 
     // Check to see if the new Lost Soul's z value is above the
     // ceiling of its new sector, or below the floor. If so, kill it.
 
     if ((newmobj->z >
-         (newmobj->subsector->sector->ceilingheight - newmobj->height)) ||
-            (newmobj->z < newmobj->subsector->sector->floorheight))
+         (newmobj->sector->ceilingheight - newmobj->height)) ||
+            (newmobj->z < newmobj->sector->floorheight))
     {
         // kill it immediately
         P_DamageMobj(newmobj,actor,actor,10000);
@@ -1269,14 +1431,10 @@ static void A_PainShootSkull(mobj_t *actor, angle_t angle)
     }                                                         //   |
     // phares
 
-    /* killough 7/20/98: PEs shoot lost souls with the same friendliness */
-    newmobj->flags = (newmobj->flags & ~MF_FRIEND) | (actor->flags & MF_FRIEND);
-
-
     // Check for movements.
     // killough 3/15/98: don't jump over dropoffs:
 
-    if (!P_TryMove(newmobj, newmobj->x, newmobj->y))
+    if (!P_TryMove(newmobj, newmobj->x, newmobj->y, false))
     {
         // kill it immediately
         P_DamageMobj(newmobj, actor, actor, 10000);
@@ -1284,7 +1442,7 @@ static void A_PainShootSkull(mobj_t *actor, angle_t angle)
     }
 
     P_SetTarget(&newmobj->target, actor->target);
-    A_SkullAttack(newmobj);
+    A_SkullAttack(newmobj, NULL);
 }
 
 //
@@ -1292,77 +1450,77 @@ static void A_PainShootSkull(mobj_t *actor, angle_t angle)
 // Spawn a lost soul and launch it at the target
 //
 
-void A_PainAttack(mobj_t *actor)
+void A_PainAttack(mobj_t *actor, void*)
 {
-  if (!actor->target)
-    return;
-  A_FaceTarget(actor);
-  A_PainShootSkull(actor, actor->angle);
+    if (!actor->target)
+        return;
+    A_FaceTarget(actor, NULL);
+    A_PainShootSkull(actor, actor->angle);
 }
 
-void A_PainDie(mobj_t *actor)
+void A_PainDie(mobj_t *actor, void*)
 {
-  A_Fall(actor);
-  A_PainShootSkull(actor, actor->angle+ANG90);
-  A_PainShootSkull(actor, actor->angle+ANG180);
-  A_PainShootSkull(actor, actor->angle+ANG270);
+    A_Fall(actor, NULL);
+    A_PainShootSkull(actor, actor->angle+ANG90);
+    A_PainShootSkull(actor, actor->angle+ANG180);
+    A_PainShootSkull(actor, actor->angle+ANG270);
 }
 
-void A_Scream(mobj_t *actor)
+void A_Scream(mobj_t *actor, void*)
 {
-  int sound;
+    int sound;
 
-  switch (mobjinfo[actor->type].deathsound)
+    switch (mobjinfo[actor->type].deathsound)
     {
     case 0:
-      return;
+        return;
 
     case sfx_podth1:
     case sfx_podth2:
     case sfx_podth3:
-      sound = sfx_podth1 + P_Random()%3;
-      break;
+        sound = sfx_podth1 + P_Random()%3;
+        break;
 
     case sfx_bgdth1:
     case sfx_bgdth2:
-      sound = sfx_bgdth1 + P_Random()%2;
-      break;
+        sound = sfx_bgdth1 + P_Random()%2;
+        break;
 
     default:
-      sound = mobjinfo[actor->type].deathsound;
-      break;
+        sound = mobjinfo[actor->type].deathsound;
+        break;
     }
 
-  // Check for bosses.
-  if (actor->type==MT_SPIDER || actor->type == MT_CYBORG)
-    S_StartSound(NULL, sound); // full volume
-  else
-    S_StartSound(actor, sound);
+    // Check for bosses.
+    if (actor->type==MT_SPIDER || actor->type == MT_CYBORG)
+        S_StartSound(NULL, sound); // full volume
+    else
+        S_StartSound(actor, sound);
 }
 
-void A_XScream(mobj_t *actor)
+void A_XScream(mobj_t *actor, void*)
 {
-  S_StartSound(actor, sfx_slop);
+    S_StartSound(actor, sfx_slop);
 }
 
-void A_Pain(mobj_t *actor)
+void A_Pain(mobj_t *actor, void*)
 {
-  if (mobjinfo[actor->type].painsound)
-    S_StartSound(actor, mobjinfo[actor->type].painsound);
+    if (mobjinfo[actor->type].painsound)
+        S_StartSound(actor, mobjinfo[actor->type].painsound);
 }
 
-void A_Fall(mobj_t *actor)
+void A_Fall(mobj_t *actor, void*)
 {
-  // actor is on ground, it can be walked over
-  actor->flags &= ~MF_SOLID;
+    // actor is on ground, it can be walked over
+    actor->flags &= ~MF_SOLID;
 }
 
 //
 // A_Explode
 //
-void A_Explode(mobj_t *thingy)
+void A_Explode(mobj_t *thingy, void*)
 {
-  P_RadiusAttack( thingy, thingy->target, 128 );
+    P_RadiusAttack( thingy, thingy->target, 128 );
 }
 
 //
@@ -1371,7 +1529,7 @@ void A_Explode(mobj_t *thingy)
 // if on first boss level
 //
 
-void A_BossDeath(mobj_t *mo)
+void A_BossDeath(mobj_t *mo, void*)
 {
     thinker_t *th;
     line_t    junk;
@@ -1448,7 +1606,7 @@ void A_BossDeath(mobj_t *mo)
     // scan the remaining thinkers to see
     // if all bosses are dead
     for (th = thinkercap.next ; th != &thinkercap ; th=th->next)
-        if (th->function == P_MobjThinker)
+        if (th->function == (think_t)P_MobjThinker)
         {
             mobj_t *mo2 = (mobj_t *) th;
             if (mo2 != mo && mo2->type == mo->type && mo2->health > 0)
@@ -1503,38 +1661,38 @@ void A_BossDeath(mobj_t *mo)
 }
 
 
-void A_Hoof (mobj_t* mo)
+void A_Hoof (mobj_t* mo, void*)
 {
     S_StartSound(mo, sfx_hoof);
-    A_Chase(mo);
+    A_Chase(mo, NULL);
 }
 
-void A_Metal(mobj_t *mo)
+void A_Metal(mobj_t *mo, void*)
 {
-  S_StartSound(mo, sfx_metal);
-  A_Chase(mo);
+    S_StartSound(mo, sfx_metal);
+    A_Chase(mo, NULL);
 }
 
-void A_BabyMetal(mobj_t *mo)
+void A_BabyMetal(mobj_t *mo, void*)
 {
-  S_StartSound(mo, sfx_bspwlk);
-  A_Chase(mo);
+    S_StartSound(mo, sfx_bspwlk);
+    A_Chase(mo, NULL);
 }
 
-void A_OpenShotgun2(player_t *player, pspdef_t *psp)
+void A_OpenShotgun2(player_t *player, void*)
 {
-  S_StartSound(player->mo, sfx_dbopn);
+    S_StartSound(player->mo, sfx_dbopn);
 }
 
-void A_LoadShotgun2(player_t *player, pspdef_t *psp)
+void A_LoadShotgun2(player_t *player, void*)
 {
-  S_StartSound(player->mo, sfx_dbload);
+    S_StartSound(player->mo, sfx_dbload);
 }
 
 void A_CloseShotgun2(player_t *player, pspdef_t *psp)
 {
-  S_StartSound(player->mo, sfx_dbcls);
-  A_ReFire(player,psp);
+    S_StartSound(player->mo, sfx_dbcls);
+    A_ReFire(player,psp);
 }
 
 
@@ -1543,185 +1701,184 @@ void A_CloseShotgun2(player_t *player, pspdef_t *psp)
 
 void P_SpawnBrainTargets(void)  // killough 3/26/98: renamed old function
 {
-  thinker_t *thinker;
+    thinker_t *thinker;
 
-  // find all the target spots
-  _g->numbraintargets = 0;
-  _g->brain.targeton = 0;
-  _g->brain.easy = 0;           // killough 3/26/98: always init easy to 0
+    // find all the target spots
+    _g->numbraintargets = 0;
+    _g->brain.targeton = 0;
+    _g->brain.easy = 0;           // killough 3/26/98: always init easy to 0
 
-  for (thinker = thinkercap.next ;
-       thinker != &thinkercap ;
-       thinker = thinker->next)
-    if (thinker->function == P_MobjThinker)
-      {
-        mobj_t *m = (mobj_t *) thinker;
+    for (thinker = thinkercap.next ;
+         thinker != &thinkercap ;
+         thinker = thinker->next)
+        if (thinker->function == (think_t)P_MobjThinker)
+        {
+            mobj_t *m = (mobj_t *) thinker;
 
-        if (m->type == MT_BOSSTARGET )
-          {   // killough 2/7/98: remove limit on icon landings:
-            if (_g->numbraintargets >= _g->numbraintargets_alloc)
-              _g->braintargets = Z_Realloc(_g->braintargets,
-                      (_g->numbraintargets_alloc = _g->numbraintargets_alloc ?
-                       _g->numbraintargets_alloc*2 : 32) *sizeof *_g->braintargets, PU_STATIC, NULL);
-            _g->braintargets[_g->numbraintargets++] = m;
-          }
-      }
+            if (m->type == MT_BOSSTARGET )
+            {   // killough 2/7/98: remove limit on icon landings:
+                if (_g->numbraintargets >= _g->numbraintargets_alloc)
+                    _g->braintargets = Z_Realloc(_g->braintargets,
+                                                 (_g->numbraintargets_alloc = _g->numbraintargets_alloc ?
+                                _g->numbraintargets_alloc*2 : 32) *sizeof *_g->braintargets, PU_STATIC, NULL);
+                _g->braintargets[_g->numbraintargets++] = m;
+            }
+        }
 }
 
-void A_BrainAwake(mobj_t *mo)
+void A_BrainAwake(mobj_t *mo, void*)
 {
-  S_StartSound(NULL,sfx_bossit); // killough 3/26/98: only generates sound now
+    (void)mo;
+
+    S_StartSound(NULL,sfx_bossit); // killough 3/26/98: only generates sound now
 }
 
-void A_BrainPain(mobj_t *mo)
+void A_BrainPain(mobj_t *mo, void*)
 {
-  S_StartSound(NULL,sfx_bospn);
+    (void)mo;
+
+    S_StartSound(NULL,sfx_bospn);
 }
 
-void A_BrainScream(mobj_t *mo)
+void A_BrainScream(mobj_t *mo, void*)
 {
-  int x;
-  for (x=mo->x - 196*FRACUNIT ; x< mo->x + 320*FRACUNIT ; x+= FRACUNIT*8)
+    int x;
+    for (x=mo->x - 196*FRACUNIT ; x< mo->x + 320*FRACUNIT ; x+= FRACUNIT*8)
     {
-      int y = mo->y - 320*FRACUNIT;
-      int z = 128 + P_Random()*2*FRACUNIT;
-      mobj_t *th = P_SpawnMobj (x,y,z, MT_ROCKET);
-      th->momz = P_Random()*512;
-      P_SetMobjState(th, S_BRAINEXPLODE1);
-      th->tics -= P_Random()&7;
-      if (th->tics < 1)
-        th->tics = 1;
+        int y = mo->y - 320*FRACUNIT;
+        int z = 128 + P_Random()*2*FRACUNIT;
+        mobj_t *th = P_SpawnMobj (x,y,z, MT_ROCKET);
+        th->momz = P_Random()*512;
+        P_SetMobjState(th, S_BRAINEXPLODE1);
+        th->tics -= P_Random()&7;
+        if (th->tics < 1)
+            th->tics = 1;
     }
-  S_StartSound(NULL,sfx_bosdth);
+    S_StartSound(NULL,sfx_bosdth);
 }
 
-void A_BrainExplode(mobj_t *mo)
+void A_BrainExplode(mobj_t *mo, void*)
 {  // killough 5/5/98: remove dependence on order of evaluation:
-  int t = P_Random();
-  int x = mo->x + (t - P_Random())*2048;
-  int y = mo->y;
-  int z = 128 + P_Random()*2*FRACUNIT;
-  mobj_t *th = P_SpawnMobj(x,y,z, MT_ROCKET);
-  th->momz = P_Random()*512;
-  P_SetMobjState(th, S_BRAINEXPLODE1);
-  th->tics -= P_Random()&7;
-  if (th->tics < 1)
-    th->tics = 1;
+    int t = P_Random();
+    int x = mo->x + (t - P_Random())*2048;
+    int y = mo->y;
+    int z = 128 + P_Random()*2*FRACUNIT;
+    mobj_t *th = P_SpawnMobj(x,y,z, MT_ROCKET);
+    th->momz = P_Random()*512;
+    P_SetMobjState(th, S_BRAINEXPLODE1);
+    th->tics -= P_Random()&7;
+    if (th->tics < 1)
+        th->tics = 1;
 }
 
-void A_BrainDie(mobj_t *mo)
+void A_BrainDie(mobj_t *mo, void*)
 {
-  G_ExitLevel();
+    (void)mo;
+
+    G_ExitLevel();
 }
 
-void A_BrainSpit(mobj_t *mo)
+void A_BrainSpit(mobj_t *mo, void*)
 {
-  mobj_t *targ, *newmobj;
+    mobj_t *targ, *newmobj;
 
-  if (!_g->numbraintargets)     // killough 4/1/98: ignore if no targets
-    return;
+    if (!_g->numbraintargets)     // killough 4/1/98: ignore if no targets
+        return;
 
-  _g->brain.easy ^= 1;          // killough 3/26/98: use brain struct
-  if (_g->gameskill <= sk_easy && !_g->brain.easy)
-    return;
+    _g->brain.easy ^= 1;          // killough 3/26/98: use brain struct
+    if (_g->gameskill <= sk_easy && !_g->brain.easy)
+        return;
 
-  // shoot a cube at current target
-  targ = _g->braintargets[_g->brain.targeton++]; // killough 3/26/98:
-  _g->brain.targeton %= _g->numbraintargets;     // Use brain struct for targets
+    // shoot a cube at current target
+    targ = _g->braintargets[_g->brain.targeton++]; // killough 3/26/98:
+    _g->brain.targeton %= _g->numbraintargets;     // Use brain struct for targets
 
-  // spawn brain missile
-  newmobj = P_SpawnMissile(mo, targ, MT_SPAWNSHOT);
-  P_SetTarget(&newmobj->target, targ);
-  newmobj->reactiontime = (short)(((targ->y-mo->y)/newmobj->momy)/newmobj->state->tics);
+    // spawn brain missile
+    newmobj = P_SpawnMissile(mo, targ, MT_SPAWNSHOT);
+    P_SetTarget(&newmobj->target, targ);
+    int flytime = ((targ->y-mo->y)/newmobj->momy)/newmobj->state->tics;
+    newmobj->reactiontime = (flytime > 255) ? 255 : flytime;
 
-  // killough 7/18/98: brain friendliness is transferred
-  newmobj->flags = (newmobj->flags & ~MF_FRIEND) | (mo->flags & MF_FRIEND);
-
-
-  S_StartSound(NULL, sfx_bospit);
+    S_StartSound(NULL, sfx_bospit);
 }
 
 // travelling cube sound
-void A_SpawnSound(mobj_t *mo)
+void A_SpawnSound(mobj_t *mo, void*)
 {
-  S_StartSound(mo,sfx_boscub);
-  A_SpawnFly(mo);
+    S_StartSound(mo,sfx_boscub);
+    A_SpawnFly(mo, NULL);
 }
 
-void A_SpawnFly(mobj_t *mo)
+void A_SpawnFly(mobj_t *mo, void*)
 {
-  mobj_t *newmobj;
-  mobj_t *fog;
-  mobj_t *targ;
-  int    r;
-  mobjtype_t type;
+    mobj_t *newmobj;
+    mobj_t *fog;
+    mobj_t *targ;
+    int    r;
+    mobjtype_t type;
 
-  if (--mo->reactiontime)
-    return;     // still flying
+    if (--mo->reactiontime)
+        return;     // still flying
 
-  targ = mo->target;
+    targ = mo->target;
 
-  // First spawn teleport fog.
-  fog = P_SpawnMobj(targ->x, targ->y, targ->z, MT_SPAWNFIRE);
-  S_StartSound(fog, sfx_telept);
+    // First spawn teleport fog.
+    fog = P_SpawnMobj(targ->x, targ->y, targ->z, MT_SPAWNFIRE);
+    S_StartSound(fog, sfx_telept);
 
-  // Randomly select monster to spawn.
-  r = P_Random();
+    // Randomly select monster to spawn.
+    r = P_Random();
 
-  // Probability distribution (kind of :), decreasing likelihood.
-  if ( r<50 )
-    type = MT_TROOP;
-  else if (r<90)
-    type = MT_SERGEANT;
-  else if (r<120)
-    type = MT_SHADOWS;
-  else if (r<130)
-    type = MT_PAIN;
-  else if (r<160)
-    type = MT_HEAD;
-  else if (r<162)
-    type = MT_VILE;
-  else if (r<172)
-    type = MT_UNDEAD;
-  else if (r<192)
-    type = MT_BABY;
-  else if (r<222)
-    type = MT_FATSO;
-  else if (r<246)
-    type = MT_KNIGHT;
-  else
-    type = MT_BRUISER;
+    // Probability distribution (kind of :), decreasing likelihood.
+    if ( r<50 )
+        type = MT_TROOP;
+    else if (r<90)
+        type = MT_SERGEANT;
+    else if (r<120)
+        type = MT_SHADOWS;
+    else if (r<130)
+        type = MT_PAIN;
+    else if (r<160)
+        type = MT_HEAD;
+    else if (r<162)
+        type = MT_VILE;
+    else if (r<172)
+        type = MT_UNDEAD;
+    else if (r<192)
+        type = MT_BABY;
+    else if (r<222)
+        type = MT_FATSO;
+    else if (r<246)
+        type = MT_KNIGHT;
+    else
+        type = MT_BRUISER;
 
-  newmobj = P_SpawnMobj(targ->x, targ->y, targ->z, type);
+    newmobj = P_SpawnMobj(targ->x, targ->y, targ->z, type);
 
-  /* killough 7/18/98: brain friendliness is transferred */
-  newmobj->flags = (newmobj->flags & ~MF_FRIEND) | (mo->flags & MF_FRIEND);
-
-
-  if (P_LookForPlayers(newmobj,true))      /* killough 9/4/98 */
-    P_SetMobjState(newmobj, mobjinfo[newmobj->type].seestate);
+    if (P_LookForTargets(newmobj,true))      /* killough 9/4/98 */
+        P_SetMobjState(newmobj, mobjinfo[newmobj->type].seestate);
 
     // telefrag anything in this spot
-  P_TeleportMove(newmobj, newmobj->x, newmobj->y, true); /* killough 8/9/98 */
+    P_TeleportMove(newmobj, newmobj->x, newmobj->y, true); /* killough 8/9/98 */
 
-  // remove self (i.e., cube).
-  P_RemoveMobj(mo);
+    // remove self (i.e., cube).
+    P_RemoveMobj(mo);
 }
 
-void A_PlayerScream(mobj_t *mo)
+void A_PlayerScream(mobj_t *mo, void*)
 {
-  int sound = sfx_pldeth;  // Default death sound.
-  if (_g->gamemode != shareware && mo->health < -50)
-    sound = sfx_pdiehi;   // IF THE PLAYER DIES LESS THAN -50% WITHOUT GIBBING
-  S_StartSound(mo, sound);
+    int sound = sfx_pldeth;  // Default death sound.
+    if (_g->gamemode != shareware && mo->health < -50)
+        sound = sfx_pdiehi;   // IF THE PLAYER DIES LESS THAN -50% WITHOUT GIBBING
+    S_StartSound(mo, sound);
 }
 
 /* cph - MBF-added codepointer functions */
 
 // killough 11/98: kill an object
-void A_Die(mobj_t *actor)
+void A_Die(mobj_t *actor, void*)
 {
-  P_DamageMobj(actor, NULL, NULL, actor->health);
+    P_DamageMobj(actor, NULL, NULL, actor->health);
 }
 
 //
@@ -1729,9 +1886,9 @@ void A_Die(mobj_t *actor)
 // killough 8/9/98: same as A_Explode, except that the damage is variable
 //
 
-void A_Detonate(mobj_t *mo)
+void A_Detonate(mobj_t *mo, void*)
 {
-  P_RadiusAttack(mo, mo->target, mobjinfo[mo->type].damage);
+    P_RadiusAttack(mo, mo->target, mobjinfo[mo->type].damage);
 }
 
 //
@@ -1739,70 +1896,25 @@ void A_Detonate(mobj_t *mo)
 // Original idea: Linguica
 //
 
-void A_Mushroom(mobj_t *actor)
+void A_Mushroom(mobj_t *actor, void*)
 {
-  int i, j, n = mobjinfo[actor->type].damage;
+    int i, j, n = mobjinfo[actor->type].damage;
 
-  A_Explode(actor);  // First make normal explosion
+    A_Explode(actor, NULL);  // First make normal explosion
 
-  // Now launch mushroom cloud
-  for (i = -n; i <= n; i += 8)
-    for (j = -n; j <= n; j += 8)
-      {
-  mobj_t target = *actor, *mo;
-  target.x += i << FRACBITS;    // Aim in many directions from source
-  target.y += j << FRACBITS;
-  target.z += P_AproxDistance(i,j) << (FRACBITS+2); // Aim up fairly high
-  mo = P_SpawnMissile(actor, &target, MT_FATSHOT);  // Launch fireball
-  mo->momx >>= 1;
-  mo->momy >>= 1;                                   // Slow it down a bit
-  mo->momz >>= 1;
-  mo->flags &= ~MF_NOGRAVITY;   // Make debris fall under gravity
-      }
-}
-
-//
-// killough 11/98
-//
-// The following were inspired by Len Pitre
-//
-// A small set of highly-sought-after code pointers
-//
-
-void A_Spawn(mobj_t *mo)
-{
-  if (mo->state->misc1)
-    {
-      P_SpawnMobj(mo->x, mo->y, (mo->state->misc2 << FRACBITS) + mo->z,
-      mo->state->misc1 - 1);
-    }
-}
-
-void A_Turn(mobj_t *mo)
-{
-  mo->angle += (unsigned int)(((uint_64_t) mo->state->misc1 << 32) / 360);
-}
-
-void A_Face(mobj_t *mo)
-{
-  mo->angle = (unsigned int)(((uint_64_t) mo->state->misc1 << 32) / 360);
-}
-
-void A_Scratch(mobj_t *mo)
-{
-  mo->target && (A_FaceTarget(mo), P_CheckMeleeRange(mo)) ?
-    mo->state->misc2 ? S_StartSound(mo, mo->state->misc2) : (void) 0,
-    P_DamageMobj(mo->target, mo, mo, mo->state->misc1) : (void) 0;
-}
-
-void A_PlaySound(mobj_t *mo)
-{
-  S_StartSound(mo->state->misc2 ? NULL : mo, mo->state->misc1);
-}
-
-void A_RandomJump(mobj_t *mo)
-{
-  if (P_Random() < mo->state->misc2)
-    P_SetMobjState(mo, mo->state->misc1);
+    // Now launch mushroom cloud
+    for (i = -n; i <= n; i += 8)
+        for (j = -n; j <= n; j += 8)
+        {
+            mobj_t target = *actor, *mo;
+            target.x += i << FRACBITS;    // Aim in many directions from source
+            target.y += j << FRACBITS;
+            target.z += P_AproxDistance(i,j) << (FRACBITS+2); // Aim up fairly high
+            mo = P_SpawnMissile(actor, &target, MT_FATSHOT);  // Launch fireball
+            mo->momx >>= 1;
+            mo->momy >>= 1;                                   // Slow it down a bit
+            mo->momz >>= 1;
+            mo->flags &= ~MF_NOGRAVITY;   // Make debris fall under gravity
+        }
 }
 

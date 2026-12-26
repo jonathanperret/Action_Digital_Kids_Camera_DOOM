@@ -36,33 +36,23 @@
 #include "config.h"
 #endif
 
-#include <stdlib.h>
 
 #ifdef HAVE_UNISTD_H
 #include <unistd.h>
 #endif
 
-#include <math.h>
-
-#include "doomstat.h"
 #include "doomdef.h"
 #include "doomtype.h"
 #include "v_video.h"
 #include "r_draw.h"
-#include "d_main.h"
-#include "d_event.h"
 #include "i_video.h"
-#include "i_sound.h"
-#include "z_zone.h"
-#include "s_sound.h"
-#include "sounds.h"
 #include "w_wad.h"
-#include "st_stuff.h"
 #include "lprintf.h"
 
 #include "i_system_e32.h"
 
 #include "global_data.h"
+#include "doom_iwad.h"
 
 //
 // I_StartTic
@@ -82,7 +72,7 @@ void I_StartFrame (void)
 }
 
 
-boolean I_StartDisplay(void)
+bool I_StartDisplay(void)
 {
     unsigned short* backbuffer = I_GetBackBuffer();
 
@@ -118,13 +108,11 @@ static void I_UploadNewPalette(int pal)
 {
   // This is used to replace the current 256 colour cmap with a new one
   // Used by 256 colour PseudoColor modes
-  
-    if(!_g->pallete_lump)
-    {
-        _g->pallete_lump = W_CacheLumpName("PLAYPAL");
-    }
 
-    _g->current_pallete = &_g->pallete_lump[pal*256*3];
+    if(!_g->pallete_lump)
+        V_SetPalLump(_g->gamma);
+
+    _g->current_pallete = &_g->pallete_lump[pal*GBAPAL_COLOURS];
 
     I_SetPallete_e32(_g->current_pallete);
 }
@@ -151,12 +139,12 @@ void I_UpdateNoBlit (void)
 void I_FinishUpdate (void)
 {
     if (_g->newpal != NO_PALETTE_CHANGE)
-	{
+    {
         I_UploadNewPalette(_g->newpal);
         _g->newpal = NO_PALETTE_CHANGE;
-	}
+    }
 
-    I_FinishUpdate_e32(_g->screens[0].data, _g->current_pallete, SCREENWIDTH, SCREENHEIGHT);
+    I_FinishUpdate_e32((byte*)_g->screens[0].data, _g->current_pallete, SCREENWIDTH, SCREENHEIGHT);
 }
 
 //
@@ -170,7 +158,7 @@ void I_SetPalette (int pal)
 
 void I_PreInitGraphics(void)
 {
-	I_InitScreen_e32();
+    I_InitScreen_e32();
 }
 
 // CPhipps -
@@ -182,7 +170,7 @@ void I_SetRes(void)
     _g->screens[0].width = SCREENWIDTH;
     _g->screens[0].height = SCREENHEIGHT;
 
-    lprintf(LO_INFO,"I_SetRes: Using resolution %dx%d", SCREENWIDTH, SCREENHEIGHT);
+    lprintf("I_SetRes: Using resolution %dx%d", SCREENWIDTH, SCREENHEIGHT);
 }
 
 void I_InitGraphics(void)
@@ -193,7 +181,7 @@ void I_InitGraphics(void)
     {
         firsttime = 0;
 
-        lprintf(LO_INFO, "I_InitGraphics: %dx%d", SCREENWIDTH, SCREENHEIGHT);
+        lprintf("I_InitGraphics: %dx%d", SCREENWIDTH, SCREENHEIGHT);
 
         /* Set the video mode */
         I_UpdateVideoMode();
@@ -207,9 +195,9 @@ void I_InitGraphics(void)
 
 void I_UpdateVideoMode(void)
 {
-    lprintf(LO_INFO, "I_SetRes: %dx%d", SCREENWIDTH, SCREENHEIGHT);
+    lprintf("I_SetRes: %dx%d", SCREENWIDTH, SCREENHEIGHT);
     I_SetRes();
 
-    lprintf(LO_INFO, "R_InitBuffer:");
+    lprintf("R_InitBuffer:");
     R_InitBuffer();
 }

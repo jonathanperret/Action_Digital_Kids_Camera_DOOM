@@ -47,8 +47,7 @@
 #define PT_ADDTHINGS    2
 #define PT_EARLYOUT     4
 
-/* Changed for the JT5295 port: 128 as in Doom, and 61 for its overrun (p_maputl.c). */
-#define MAXINTERCEPTS 189
+#define MAXINTERCEPTS 64
 
 typedef struct
 {
@@ -60,7 +59,7 @@ typedef struct
 
 typedef struct {
   fixed_t     frac;           /* along trace line */
-  boolean     isaline;
+  bool     isaline;
   union
   {
     mobj_t* thing;
@@ -72,9 +71,11 @@ typedef struct {
   fixed_t sightzstart, t2x, t2y;   // eye z of looker
   divline_t strace;                // from t1 to t2
   fixed_t topslope, bottomslope;   // slopes to top and bottom of target
+  fixed_t bbox[4];
+  fixed_t maxz,minz;               // cph - z optimisations for 2sided lines
 } los_t;
 
-typedef boolean (*traverser_t)(intercept_t *in);
+typedef bool (*traverser_t)(intercept_t *in);
 
 fixed_t CONSTFUNC P_AproxDistance (fixed_t dx, fixed_t dy);
 int     P_PointOnLineSide (fixed_t x, fixed_t y, const line_t *line);
@@ -85,9 +86,11 @@ fixed_t P_InterceptVector2(const divline_t *v2, const divline_t *v1);
 void    P_LineOpening (const line_t *linedef);
 void    P_UnsetThingPosition(mobj_t *thing);
 void    P_SetThingPosition(mobj_t *thing);
-boolean P_BlockLinesIterator (int x, int y, boolean func(const line_t *));
-boolean P_BlockThingsIterator(int x, int y, boolean func(mobj_t *));
-boolean P_PathTraverse(fixed_t x1, fixed_t y1, fixed_t x2, fixed_t y2,
-                       int flags, boolean trav(intercept_t *));
+void    P_SetThingPositionInSector(mobj_t *thing, sector_t *sec);
+bool P_BlockLinesIterator (int x, int y, bool func(const line_t *));
+bool P_BlockThingsIterator(int x, int y, bool func(mobj_t *));
+void P_SectorBBox(const sector_t* sec, fixed_t* bbox);
+bool P_PathTraverse(fixed_t x1, fixed_t y1, fixed_t x2, fixed_t y2,
+                       int flags, bool trav(intercept_t *));
 
 #endif  /* __P_MAPUTL__ */

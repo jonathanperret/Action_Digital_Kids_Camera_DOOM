@@ -50,6 +50,9 @@
 // Needs precompiled tables/data structures.
 #include "info.h"
 
+// The action functions state_t.action indexes (info.c).
+extern const actionf_t actions[NUMACTIONS];
+
 //
 // NOTES: mobj_t
 //
@@ -114,110 +117,7 @@
 // Any questions?
 //
 
-//
-// Misc. mobj flags
-//
-
-// Call P_SpecialThing when touched.
-#define MF_SPECIAL      (unsigned int)(0x0000000000000001)
-// Blocks.
-#define MF_SOLID        (unsigned int)(0x0000000000000002)
-// Can be hit.
-#define MF_SHOOTABLE    (unsigned int)(0x0000000000000004)
-// Don't use the sector links (invisible but touchable).
-#define MF_NOSECTOR     (unsigned int)(0x0000000000000008)
-// Don't use the blocklinks (inert but displayable)
-#define MF_NOBLOCKMAP   (unsigned int)(0x0000000000000010)
-
-// Not to be activated by sound, deaf monster.
-#define MF_AMBUSH       (unsigned int)(0x0000000000000020)
-// Will try to attack right back.
-#define MF_JUSTHIT      (unsigned int)(0x0000000000000040)
-// Will take at least one step before attacking.
-#define MF_JUSTATTACKED (unsigned int)(0x0000000000000080)
-// On level spawning (initial position),
-//  hang from ceiling instead of stand on floor.
-#define MF_SPAWNCEILING (unsigned int)(0x0000000000000100)
-// Don't apply gravity (every tic),
-//  that is, object will float, keeping current height
-//  or changing it actively.
-#define MF_NOGRAVITY    (unsigned int)(0x0000000000000200)
-
-// Movement flags.
-// This allows jumps from high places.
-#define MF_DROPOFF      (unsigned int)(0x0000000000000400)
-// For players, will pick up items.
-#define MF_PICKUP       (unsigned int)(0x0000000000000800)
-// Player cheat. ???
-#define MF_NOCLIP       (unsigned int)(0x0000000000001000)
-// Player: keep info about sliding along walls.
-#define MF_SLIDE        (unsigned int)(0x0000000000002000)
-// Allow moves to any height, no gravity.
-// For active floaters, e.g. cacodemons, pain elementals.
-#define MF_FLOAT        (unsigned int)(0x0000000000004000)
-// Don't cross lines
-//   ??? or look at heights on teleport.
-#define MF_TELEPORT     (unsigned int)(0x0000000000008000)
-// Don't hit same species, explode on block.
-// Player missiles as well as fireballs of various kinds.
-#define MF_MISSILE      (unsigned int)(0x0000000000010000)
-// Dropped by a demon, not level spawned.
-// E.g. ammo clips dropped by dying former humans.
-#define MF_DROPPED      (unsigned int)(0x0000000000020000)
-// Use fuzzy draw (shadow demons or spectres),
-//  temporary player invisibility powerup.
-#define MF_SHADOW       (unsigned int)(0x0000000000040000)
-// Flag: don't bleed when shot (use puff),
-//  barrels and shootable furniture shall not bleed.
-#define MF_NOBLOOD      (unsigned int)(0x0000000000080000)
-// Don't stop moving halfway off a step,
-//  that is, have dead bodies slide down all the way.
-#define MF_CORPSE       (unsigned int)(0x0000000000100000)
-// Floating to a height for a move, ???
-//  don't auto float to target's height.
-#define MF_INFLOAT      (unsigned int)(0x0000000000200000)
-
-// On kill, count this enemy object
-//  towards intermission kill total.
-// Happy gathering.
-#define MF_COUNTKILL    (unsigned int)(0x0000000000400000)
-
-// On picking up, count this item object
-//  towards intermission item total.
-#define MF_COUNTITEM    (unsigned int)(0x0000000000800000)
-
-// Special handling: skull in flight.
-// Neither a cacodemon nor a missile.
-#define MF_SKULLFLY     (unsigned int)(0x0000000001000000)
-
-// Don't spawn this object
-//  in death match mode (e.g. key cards).
-#define MF_NOTDMATCH    (unsigned int)(0x0000000002000000)
-
-// Player sprites in multiplayer modes are modified
-//  using an internal color lookup table for re-indexing.
-// If 0x4 0x8 or 0xc,
-//  use a translation table for player colormaps
-#define MF_TRANSLATION  (unsigned int)(0x000000000c000000)
-#define MF_TRANSLATION1 (unsigned int)(0x0000000004000000)
-#define MF_TRANSLATION2 (unsigned int)(0x0000000008000000)
-// Hmm ???.
-#define MF_TRANSSHIFT 26
-
-#define MF_POOLED      (unsigned int)(0x0000000010000000)
-#define MF_UNUSED       (unsigned int)(0x0000000020000000)
-
-    // Translucent sprite?                                          // phares
-#define MF_TRANSLUCENT  (unsigned int)(0x0000000040000000)
-
-#define MF_FRIEND       (unsigned int)(0x0000000080000000)
-
-// killough 9/15/98: Same, but internal flags, not intended for .deh
-// (some degree of opaqueness is good, to avoid compatibility woes)
-
-enum {
-  MIF_FALLING = 1      // Object is falling
-};
+// The mobj flags (MF_*) are in info.h, with mobjinfo_t.
 
 // Map Object definition.
 //
@@ -254,22 +154,19 @@ typedef struct mobj_s
 
     //More drawing info: to determine current sprite.
     angle_t             angle;  // orientation
-    unsigned short      sprite; // used to find patch_t and flip value
-    unsigned short      frame;  // might be ORed with FF_FULLBRIGHT
 
     // Interaction info, by BLOCKMAP.
     // Links in blocks (if needed).
     struct mobj_s*      bnext;
     struct mobj_s**     bprev; // killough 8/11/98: change to ptr-to-ptr
 
-    struct subsector_s* subsector;
+    struct sector_s*    sector;     // Sector the thing's centre is in.
 
     // The closest interval over all contacted Sectors.
     fixed_t             floorz;
     fixed_t             ceilingz;
 
     // For movement checking.
-    fixed_t             radius;
     fixed_t             height;
 
     // Momentums, used to update position.
@@ -277,11 +174,6 @@ typedef struct mobj_s
     fixed_t             momy;
     fixed_t             momz;
 
-    short               health;
-
-    unsigned short      type;
-
-    int                 tics;   // state tic counter
     const state_t*      state;
     unsigned int        flags;
 
@@ -289,30 +181,44 @@ typedef struct mobj_s
     // also the originator for missiles.
     struct mobj_s*      target;
 
-    // Movement direction, movement generation (zig-zagging).
+    short               health;
 
-    unsigned short movedir: 4;
+    short               tics;   // state tic counter (-1 = forever)
 
-    // If >0, the current target will be chased no
-    // matter what (even if shot by another object)
-    unsigned short               threshold:8;
+    // When < 0, select a new dir. Also counts up to 12*35
+    // for nightmare respawn, so needs more than 8 bits.
+    short               movecount;
 
+    unsigned char       type;   // mobjtype_t
 
-    /* Changed for the JT5295 port: the player looked for first, as in Doom (P_LookForPlayers). In place of Boom's pursuecount;
-     * Boom's lastenemy, dropoffz and list of sectors are gone too. */
-    unsigned short      lastlook;
-
-    short               movecount;      // when 0, select a new dir
+    // For movement checking. Whole map units, use P_RADIUS() for fixed_t.
+    unsigned char       radius;
 
     // Reaction time: if non 0, don't attack yet.
     // Used by player to freeze a bit after teleporting.
-    short               reactiontime;
+    unsigned char       reactiontime;
+
+    // If >0, the current target will be chased no
+    // matter what (even if shot by another object)
+    unsigned char       threshold;
+
+    // Movement direction, movement generation (zig-zagging).
+    unsigned char       movedir:4;
+
+    //If a mobj can't move anywhere.
+    unsigned char       stuckcount:4;
 
     // Thing being chased/attacked for tracers.
     struct mobj_s*      tracer;
 
     // SEE WARNING ABOVE ABOUT POINTER FIELDS!!!
 } mobj_t;
+
+#ifdef GBA
+static_assert(sizeof(mobj_t) == 100, "mobj_t must match GbaWadUtil's CheckLevelMemory");
+#endif
+
+#define P_RADIUS(mo) ((fixed_t)(mo)->radius << FRACBITS)
 
 // External declarations (fomerly in p_local.h) -- killough 5/2/98
 
@@ -340,21 +246,35 @@ typedef struct mobj_s
 // Whether an object is "sentient" or not. Used for environmental influences.
 #define sentient(mobj) ((mobj)->health > 0 && (mobj)->info->seestate)
 
+// A state set while a state action runs doesn't run its action on top of
+// the running one. It is queued and run after, so actions don't nest on
+// the stack. See P_SetMobjState.
+#define MAXPENDINGACTIONS 32
+
+typedef struct
+{
+    mobj_t* mobj;
+    short state;        // statenum_t the action was queued for.
+} pendingaction_t;
+
 void    P_RespawnSpecials(void);
 mobj_t  *P_SpawnMobj(fixed_t x, fixed_t y, fixed_t z, mobjtype_t type);
 void    P_RemoveMobj(mobj_t *th);
-boolean P_SetMobjState(mobj_t *mobj, statenum_t state);
+bool P_SetMobjState(mobj_t *mobj, statenum_t state);
+void P_RunPendingActions(void);
 
-void    P_MobjThinker(mobj_t *mobj);
-void    P_MobjBrainlessThinker(mobj_t* mobj);
+void    P_MobjThinker(mobj_t *mobj, void *);
+void    P_MobjBrainlessThinker(mobj_t* mobj, void *);
+void    P_WakeMobj(mobj_t* mobj);
+const state_t* P_AnimatedState(const mobj_t* mobj);
 
 void    P_SpawnPuff(fixed_t x, fixed_t y, fixed_t z);
 void    P_SpawnBlood(fixed_t x, fixed_t y, fixed_t z, int damage);
 mobj_t  *P_SpawnMissile(mobj_t *source, mobj_t *dest, mobjtype_t type);
 void    P_SpawnPlayerMissile(mobj_t *source, mobjtype_t type);
-boolean P_IsDoomnumAllowed(int doomnum);
+bool P_IsDoomnumAllowed(int doomnum);
 void    P_SpawnMapThing (const mapthing_t*  mthing);
-void    P_SpawnPlayer(int n, const mapthing_t *mthing);
+void    P_SpawnPlayer(const mapthing_t *mthing);
 void    P_CheckMissileSpawn(mobj_t*);  // killough 8/2/98
 void    P_ExplodeMissile(mobj_t*);    // killough
 
