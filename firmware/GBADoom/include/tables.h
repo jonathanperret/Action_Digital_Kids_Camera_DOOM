@@ -47,6 +47,7 @@
 #ifndef __TABLES__
 #define __TABLES__
 
+#include "doomdef.h"
 #include "m_fixed.h"
 
 #define FINEANGLES              8192
@@ -89,17 +90,15 @@ extern const angle_t tantoangle[2049];
 
 extern const int viewangletox[4096];
 
-extern const angle_t xtoviewangle[121];
-extern const angle_t* xtoviewangle_vram; //VRAM Copy.
+/* tools/view_tables.py makes these four for the size of the view. */
+extern const angle_t xtoviewangle[SCREENWIDTH+1];
 
 
-extern const fixed_t yslope[160];
-extern const fixed_t* yslope_vram; //VRAM Copy.
+extern const fixed_t yslope[SCREENHEIGHT-32];
 
-extern const fixed_t distscale[120];
-extern const fixed_t* distscale_vram; //VRAM Copy.
+extern const fixed_t distscale[SCREENWIDTH];
 
-extern short* screenheightarray;
-extern short* negonearray;
+extern short screenheightarray[SCREENWIDTH];
+extern short negonearray[SCREENWIDTH];
 
 #endif

@@ -63,7 +63,7 @@ YUV (NV21) planes in RAM --> compositor/scaler (SPR 0xc800) --> LCD controller (
   RGB565 blit is ~255 ms, hence the port builds NV21 directly.
 * The panel needs `apx_display_init()` (about half a second, includes the reset pulse). Initialisation from a cold boot is
   independent of what the stock firmware left behind.
-* DOOM renders 240x160 indexed. Each source word holds two identical pixels, so one palette lookup per word gives two luma bytes
+* On the Vision and the Silvergear DOOM rendered 240x160 indexed. Each source word holds two identical pixels, so one palette lookup per word gives two luma bytes
   and the chroma for the pair (`lut_y2`, `lut_vu` in `port/i_system_jt5295.c`); on the Vision 10 pixels are cropped from each side and the
   picture sits in rows 8-167 of the 176. The Silvergear's scaled path is described under [The Silvergear](#the-silvergear).
 
@@ -125,8 +125,8 @@ temperature index of 65. It moves the paper **one half-row per motor step** and 
 does no display work while the head runs. The LCD stays alive during a print (verified by the SDK's printer demo); the shared pads are
 the UART TX route (PA7), which the driver releases when it shuts down.
 
-**Scaling.** The panel is 320x240 and the engine renders 240x160. The 3D view has every pixel doubled, but the menus, the messages and the status bar use
-all 240 columns. `convert_view` in `port/i_system_jt5295.c` makes 8 output pixels of 6 source columns (`a a b c | d d e f`) and 27 output rows of 20
-source rows (216 rows, 12 black rows above and below; the 1.35 vertical factor is 1.3 % off the exact aspect ratio). The output is colour numbers in the panel's own
-order, and the palette goes to the screen's hardware with each picture. Until 2026-12-26 it was NV21, of every other column only and one colour for four pixels,
-which blurred the text.
+**The picture.** The engine draws Doom's own 320x200, and each dot of it is one of the 320x240 panel, with 20 black rows above and below. The 3D view
+has 160 columns, two dots wide each; menus, messages, status bar and still pictures are drawn a dot at a time, at the places they have in Doom 1.9.
+`convert_view` in `port/i_system_jt5295.c` only turns the picture into the panel's own order. The output is colour numbers, and the palette goes to the screen's
+hardware with each picture. In memory a row is 336 bytes long (`ROW` in the Makefile): with 320, the rows of a column share a quarter of the data cache.
+The renderer's tables for this size are made by `tools/view_tables.py`.

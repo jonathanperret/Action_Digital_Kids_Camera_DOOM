@@ -389,7 +389,7 @@ static const menu_t LoadDef =
   load_end,
   LoadMenue,
   M_DrawLoad,
-  64,34, //jff 3/15/98 move menu up
+  80,34, //jff 3/15/98 move menu up
   &MainDef,2,
 };
 
@@ -409,8 +409,8 @@ void M_DrawLoad(void)
 
     for (i = 0 ; i < load_end ; i++)
     {
-        M_DrawSaveLoadBorder(LoadDef.x,27+13*i);
-        M_WriteText(LoadDef.x,27+13*i,_g->savegamestrings[i]);
+        M_DrawSaveLoadBorder(LoadDef.x,LoadDef.y+LINEHEIGHT*i);
+        M_WriteText(LoadDef.x,LoadDef.y+LINEHEIGHT*i,_g->savegamestrings[i]);
     }
 }
 
@@ -428,7 +428,7 @@ void M_DrawSaveLoadBorder(int x,int y)
 
     V_DrawPatchNoScale(x-8, y+7, lpatch);
 
-    for (i = 0 ; i < 12 ; i++)
+    for (i = 0 ; i < 24 ; i++)
     {
         V_DrawPatchNoScale(x, y+7, mpatch);
         x += 8;
@@ -514,8 +514,8 @@ void M_DrawSave(void)
 
     for (i = 0 ; i < load_end ; i++)
     {
-        M_DrawSaveLoadBorder(LoadDef.x,27+13*i);
-        M_WriteText(LoadDef.x,27+13*i,_g->savegamestrings[i]);
+        M_DrawSaveLoadBorder(LoadDef.x,LoadDef.y+LINEHEIGHT*i);
+        M_WriteText(LoadDef.x,LoadDef.y+LINEHEIGHT*i,_g->savegamestrings[i]);
     }
 }
 
@@ -1052,14 +1052,14 @@ void M_Drawer (void)
         char *ms = Z_Strdup(_g->messageString);
         char *p = ms;
 
-        int y = 80 - M_StringHeight(_g->messageString)/2;
+        int y = 100 - M_StringHeight(_g->messageString)/2;
         while (*p)
         {
             char *string = p, c;
             while ((c = *p) && *p != '\n')
                 p++;
             *p = 0;
-            M_WriteText(120 - M_StringWidth(string)/2, y, string);
+            M_WriteText(160 - M_StringWidth(string)/2, y, string);
             y += _g->hu_font[0]->height;
             if ((*p = c))
                 p++;

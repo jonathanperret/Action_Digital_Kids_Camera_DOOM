@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """The lumps that GBADoom's engine wants and the original doom1.wad does not have, as C: wad_extras.py doom1_gba.wad doom1.wad OUT.inc
 
-They are GBADoom's own: the lighter colours, a few words of the menu, the red numbers. Everything else is read from the card as id Software made it.
+They are GBADoom's own: the lighter colours, a few words of the menu. Everything else is read from the card as id Software made it.
 """
 import sys
 
 import wad_trim
 
-NOT_ASKED = {'PLAYPAL2', 'PLAYPAL3', 'PLAYPAL4', 'PLAYPAL5'}       # as in pack_episode.py
+NOT_ASKED = {'PLAYPAL2', 'PLAYPAL3', 'PLAYPAL4', 'PLAYPAL5'} | {f'STGANUM{i}' for i in range(10)}       # as in pack_episode.py
 
 converted, original, out = sys.argv[1:]
 names = {n for n, _ in wad_trim.read_wad(original)}

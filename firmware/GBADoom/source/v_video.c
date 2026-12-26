@@ -66,15 +66,15 @@ void V_DrawBackground(const char* flatname)
 
     for(unsigned int y = 0; y < SCREENHEIGHT; y++)
     {
-        for(unsigned int x = 0; x < 240; x+=64)
+        for(unsigned int x = 0; x < SCREENWIDTH*2; x+=64)
         {
             unsigned short* d = &dest[ ScreenYToOffset(y) + (x >> 1)];
             const byte* s = &src[((y&63) * 64) + (x&63)];
 
             unsigned int len = 64;
 
-            if( (240-x) < 64)
-                len = 240-x;
+            if( (SCREENWIDTH*2-x) < 64)
+                len = SCREENWIDTH*2-x;
 
             BlockCopy(d, s, len);
         }
@@ -83,91 +83,40 @@ void V_DrawBackground(const char* flatname)
 
 
 
-/*
- * This function draws at GBA resoulution (ie. not pixel doubled)
- * so the st bar and menus don't look like garbage.
- */
-
+/* Changed for the JT5295 port: a dot of the patch is a dot of the picture. What falls outside of the picture is left out. */
 void V_DrawPatch(int x, int y, int scrn, const patch_t* patch)
 {
     y -= patch->topoffset;
     x -= patch->leftoffset;
 
-    int   col = 0;
+    byte* topleft = (byte*)_g->screens[scrn].data;
 
-    const int   DX  = (240<<FRACBITS) / 320;
-    const int   DXI = (320<<FRACBITS) / 240;
-    const int   DY  = ((SCREENHEIGHT<<FRACBITS)+(FRACUNIT-1)) / 200;
-    const int   DYI = (200<<FRACBITS) / SCREENHEIGHT;
+    const int first = x < 0 ? -x : 0;
+    const int last = x + patch->width > SCREENWIDTH * 2 ? SCREENWIDTH * 2 - x : patch->width;
 
-    byte* byte_topleft = (byte*)_g->screens[scrn].data;
-    const int byte_pitch = (SCREENPITCH * 2);
-
-    const int left = ( x * DX ) >> FRACBITS;
-    const int right =  ((x + patch->width) *  DX) >> FRACBITS;
-    const int bottom = ((y + patch->height) * DY) >> FRACBITS;
-
-    for (int dc_x=left; dc_x<right; dc_x++, col+=DXI)
+    for (int col = first; col < last; col++)
     {
-        int colindex = (col>>FRACBITS);
-
-        if(dc_x < 0)
-            continue;
-
-        const column_t* column = (const column_t *)((const byte*)patch + patch->columnofs[colindex]);
-
-        if (dc_x >= 240)
-            break;
+        const column_t* column = (const column_t *)((const byte*)patch + patch->columnofs[col]);
 
         // step through the posts in a column
         while (column->topdelta != 0xff)
         {
             const byte* source = (const byte*)column + 3;
-            const int topdelta = column->topdelta;
+            int top = y + column->topdelta;
+            int bottom = top + column->length;
 
-            int dc_yl = (((y + topdelta) * DY) >> FRACBITS);
-            int dc_yh = (((y + topdelta + column->length) * DY) >> FRACBITS);
-
-            if ((dc_yl >= SCREENHEIGHT) || (dc_yl > bottom))
-                break;
-
-            int count = (dc_yh - dc_yl);
-
-            byte* dest = byte_topleft + (dc_yl*byte_pitch) + dc_x;
-
-            const fixed_t fracstep = DYI;
-            fixed_t frac = 0;
-
-            // Inner loop that does the actual texture mapping,
-            //  e.g. a DDA-lile scaling.
-            // This is as fast as it gets.
-            while (count--)
+            if (top < 0)
             {
-                unsigned short color = source[frac >> FRACBITS];
-
-                //The GBA must write in 16bits.
-                if((unsigned int)dest & 1)
-                {
-                    //Odd addreses, we combine existing pixel with new one.
-                    unsigned short* dest16 = (unsigned short*)(dest - 1);
-
-
-                    unsigned short old = *dest16;
-
-                    *dest16 = (old & 0xff) | (color << 8);
-                }
-                else
-                {
-                    unsigned short* dest16 = (unsigned short*)dest;
-
-                    unsigned short old = *dest16;
-
-                    *dest16 = ((color & 0xff) | (old & 0xff00));
-                }
-
-                dest += byte_pitch;
-                frac += fracstep;
+                source -= top;
+                top = 0;
             }
+            if (bottom > SCREENHEIGHT)
+                bottom = SCREENHEIGHT;
+
+            byte* dest = topleft + top * (SCREENPITCH * 2) + x + col;
+
+            for (; top < bottom; top++, dest += SCREENPITCH * 2)
+                *dest = *source++;
 
             column = (const column_t *)((const byte *)column + column->length + 4 );
         }
@@ -245,24 +194,7 @@ static void V_PlotPixel(int x, int y, int color)
 
     byte* dest = &fb[(ScreenYToOffset(y) << 1) + x];
 
-    //The GBA must write in 16bits.
-    if((unsigned int)dest & 1)
-    {
-        //Odd addreses, we combine existing pixel with new one.
-        unsigned short* dest16 = (unsigned short*)(dest - 1);
-
-        unsigned short old = *dest16;
-
-        *dest16 = (old & 0xff) | (color << 8);
-    }
-    else
-    {
-        unsigned short* dest16 = (unsigned short*)dest;
-
-        unsigned short old = *dest16;
-
-        *dest16 = ((color & 0xff) | (old & 0xff00));
-    }
+    *dest = color;
 }
 
 //

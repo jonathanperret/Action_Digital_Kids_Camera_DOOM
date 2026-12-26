@@ -12,6 +12,7 @@
 #   TOUR=8        for tests: the game plays itself, 8 seconds in each map (port/tour.c)
 #   DEMO_TRACE=1  for tests: plays APPS/doom.lmp at once without drawing, and prints where the player is at each tic (port/demo.c, tools/demo_compare.py)
 #                 DEMO_TRACE=2 draws one tic in 8 too
+#   ROW=336       bytes from a row of the engine's picture to the next, 320 of them shown (GBADoom/include/doomdef.h, SCREENPITCH)
 #   WAD_SUMS=1    for tests: loads each map in turn and prints a checksum of every lump (port/wad.c, tools/wad_sums.py)
 
 ROOT    := $(abspath ..)
@@ -28,6 +29,7 @@ DOOM_STATS ?= 1
 TOUR    ?= 0
 DEMO_TRACE ?= 0
 WAD_SUMS ?= 0
+ROW     ?= 336
 
 PLATFORM := $(VPC)/rust-sdk/doom-platform
 LIBRARY  := $(VPC)/rust-sdk/target/or1k-appotech-none/debug/libplatform.a
@@ -49,7 +51,7 @@ MUSIC_WAD := ../wad/shareware/doom1.wad
 CFLAGS := $(EXTRA_CFLAGS) -g -O2 -std=gnu11 -mappotech -fno-delayed-branch -fno-pic -ffunction-sections -fdata-sections -fno-common -Wall -Wextra \
     -I$(GBA)/include -I$(PORT) -I$(BUILD)/music -Iboards/vision-211646 -I$(PLATFORM) \
     -Wno-switch-outside-range -Wno-unused -Wno-sign-compare -Wno-incompatible-pointer-types -Wno-implicit-fallthrough \
-    -Wno-missing-field-initializers -Wno-old-style-declaration -Wno-enum-conversion -Wno-uninitialized -Wno-maybe-uninitialized -Wno-switch -Wno-unused-parameter -Wno-array-bounds -Wno-stringop-overflow -DDOOM_STATS=$(DOOM_STATS) -DDOOM_TOUR=$(TOUR) -DDOOM_DEMO_TRACE=$(DEMO_TRACE) -DDOOM_WAD_SUMS=$(WAD_SUMS)
+    -Wno-missing-field-initializers -Wno-old-style-declaration -Wno-enum-conversion -Wno-uninitialized -Wno-maybe-uninitialized -Wno-switch -Wno-unused-parameter -Wno-array-bounds -Wno-stringop-overflow -DDOOM_STATS=$(DOOM_STATS) -DDOOM_TOUR=$(TOUR) -DDOOM_DEMO_TRACE=$(DEMO_TRACE) -DDOOM_WAD_SUMS=$(WAD_SUMS) '-DSCREENPITCH=($(ROW)/2)'
 
 .PHONY: all clean FORCE
 all: $(BUILD)/doom.elf $(BUILD)/doom.wad

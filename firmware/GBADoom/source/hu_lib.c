@@ -139,7 +139,7 @@ void HUlib_drawTextLine(hu_textline_t* l)
         else  if (c != ' ' && c >= l->sc && c <= '_')
         {
             w = l->f[c - l->sc]->width;
-            if (x+w > 240)
+            if (x+w > SCREENWIDTH*2)
                 break;
             // killough 1/18/98 -- support multiple lines:
             // CPhipps - patch drawing updated
@@ -149,7 +149,7 @@ void HUlib_drawTextLine(hu_textline_t* l)
         else
         {
             x += 4;
-            if (x >= 240)
+            if (x >= SCREENWIDTH*2)
                 break;
         }
     }

@@ -49,7 +49,6 @@
 
 #include "global_data.h"
 
-#include "st_gfx.h"
 
 //
 // STATUS BAR CODE
@@ -481,8 +480,7 @@ static void ST_loadGraphics(boolean doload)
     // Load the numbers, tall and short
     for (i=0;i<10;i++)
     {
-        //sprintf(namebuf, "STTNUM%d", i);
-		sprintf(namebuf, "STGANUM%d", i); //Special GBA Doom II Red Numbers ~Kippykip
+        sprintf(namebuf, "STTNUM%d", i);
         _g->tallnum[i] = (const patch_t *) W_CacheLumpName(namebuf);
 
         sprintf(namebuf, "STYSNUM%d", i);
@@ -513,8 +511,8 @@ static void ST_loadGraphics(boolean doload)
     }
 
     // status bar background bits
-    _g->stbarbg = (const patch_t *) gfx_stbar;
-    _g->stbar_len = gfx_stbar_len;
+    _g->stbarbg = (const patch_t *) W_CacheLumpName("STBAR");
+    _g->armsbg = (const patch_t *) W_CacheLumpName("STARMS");
 
     // face states
     facenum = 0;

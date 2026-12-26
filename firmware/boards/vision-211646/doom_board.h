@@ -12,11 +12,8 @@
 /* The display DMA wants NV21 planes with a 32-byte aligned pitch: 320 qualifies as it is. */
 #define BOARD_NV21_PITCH  320u
 
-/* GBADoom renders 240x160 (the 3D view as 120 columns, each doubled), scaled to 320x216: 4 output pixels per 3 source columns, 27 output rows per 20 source
- * rows, 1.35x vertically, 1.3% off the exact aspect ratio; centred with 12 black rows above and below. */
-#define BOARD_DOOM_WIDTH  240u
-#define BOARD_DOOM_HEIGHT 160u
-#define BOARD_VIEW_HEIGHT 216u
+/* The game's picture, 320 x 200, a dot for a dot: 20 black rows above and below. */
+#define BOARD_VIEW_HEIGHT 200u
 #define BOARD_ORIGIN_Y    ((BOARD_LCD_HEIGHT - BOARD_VIEW_HEIGHT) / 2u)
 
 /* Name used in the boot banner. */

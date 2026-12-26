@@ -676,7 +676,7 @@ const patch_t* faces[ST_NUMFACES];
 
 //e6y: status bar background
 const patch_t* stbarbg;
-unsigned int stbar_len;
+const patch_t* armsbg;
 
 
 // weapon ownership patches

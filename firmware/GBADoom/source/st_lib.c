@@ -199,7 +199,7 @@ void STlib_initPercent
 void STlib_updatePercent(st_percent_t* per, int cm, int refresh)
 {
     STlib_updateNum(&per->n, cm, refresh);
-    //V_DrawPatchNoScale(per->n.x, per->n.y, per->p); - Percentage is in the GBA Doom II Hud graphic ~Kippykip
+    if (*per->n.on) V_DrawPatchNoScale(per->n.x, per->n.y, per->p);
 }
 
 //
@@ -308,8 +308,7 @@ void ST_refreshBackground(void)
 {
     if (_g->st_statusbaron)
     {
-        const unsigned int st_offset = ((SCREENHEIGHT-ST_SCALED_HEIGHT)*120);
-
-        CpuBlockCopy(&_g->screens[0].data[st_offset], _g->stbarbg, _g->stbar_len);
+        V_DrawPatchNoScale(ST_X, ST_Y, _g->stbarbg);
+        V_DrawPatchNoScale(ST_ARMSBGX, ST_ARMSBGY, _g->armsbg);
     }
 }

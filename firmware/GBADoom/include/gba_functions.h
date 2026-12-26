@@ -2,6 +2,7 @@
 #define GBA_FUNCTIONS_H
 
 #include <string.h>
+#include "doomdef.h"
 #include "doomtype.h"
 #include "m_fixed.h"
 
@@ -108,7 +109,7 @@ inline static void LoadSRAM(byte* eeprom, unsigned int size, unsigned int offset
 #endif
 }
 
-//Cheap mul by 120. Not sure if faster.
-#define ScreenYToOffset(x) ((x << 7) - (x << 3))
+/* Changed for the JT5295 port: rows to shorts; the compiler makes shifts of it if they are quicker. */
+#define ScreenYToOffset(y) ((y) * SCREENPITCH)
 
 #endif // GBA_FUNCTIONS_H
