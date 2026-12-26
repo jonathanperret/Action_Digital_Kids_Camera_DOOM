@@ -37,7 +37,6 @@
 #include "config.h"
 #include "doomtype.h"
 
-#include "m_recip.h"
 
 /*
  * Fixed point, 32bit as 16.16.
@@ -125,6 +124,8 @@ inline static fixed_t CONSTFUNC FixedMod(fixed_t a, fixed_t b)
         return (a & (b-1));
 }
 
+/* Changed for the JT5295 port: a division, where there was a table of 256 KB. It gives the same numbers as the table did, all of them compared:
+ * 2^32 / val to the nearest, from a 32-bit division (about 16 cycles), and the table's own answers for 0 and 1. */
 //Approx Reciprocal of v
 inline static CONSTFUNC fixed_t FixedReciprocal(fixed_t v)
 {
@@ -138,7 +139,12 @@ inline static CONSTFUNC fixed_t FixedReciprocal(fixed_t v)
         shift++;
     }
 
-    fixed_t result = (reciprocalTable[val] >> shift);
+    unsigned int whole = val < 2u ? -val : 0xffffffffu / val;
+
+    if (val >= 2u && 2u * (0u - whole * val) >= val)
+        whole++;
+
+    fixed_t result = whole >> shift;
 
     return v < 0 ? -result : result;
 }
