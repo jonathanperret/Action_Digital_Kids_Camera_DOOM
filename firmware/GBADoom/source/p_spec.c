@@ -39,6 +39,7 @@
  *
  *-----------------------------------------------------------------------------*/
 
+#include <stdio.h>
 #include "p_spec.h"
 #include "p_tick.h"
 #include "m_random.h"
@@ -1915,6 +1916,18 @@ void P_CrossSpecialLine(const line_t *line, int side, mobj_t *thing)
             // Elevator to current floor
             // 236 WR Elevator to current floor
             EV_DoElevator(line,elevateCurrent);
+            break;
+
+        case 308:   /* Changed for the JT5295 port: zdoom's Ceiling_RaiseInstant, once: the sectors tag & 0x3ff go up by 8 * (tag >> 10) */
+            if (!P_MobjIsPlayer(thing)) break;
+            for (int i = 0; i < _g->numsectors; i++)
+                if (_g->sectors[i].tag == (line->tag & 0x3ff))
+                {
+                    _g->sectors[i].ceilingheight += (line->tag >> 10) * 8 * FRACUNIT;
+                    P_CheckSector(&_g->sectors[i], false);
+                }
+            printf("ceilings with number %d raised by %d\n", line->tag & 0x3ff, (line->tag >> 10) * 8);
+            LN_CLEARSPECIAL(line);
             break;
 
         case 303:   /* Changed for the JT5295 port: in the middle of the stairs to the other map */

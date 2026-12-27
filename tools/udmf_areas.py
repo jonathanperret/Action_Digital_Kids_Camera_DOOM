@@ -12,7 +12,7 @@ with the map, at the size at which TEXTURES.txt shows them. (Needs PIL.)
 time, so both get the whole of the stairs between them, and the game goes from one map to the other in the middle: on lines 1303 here (1304: where one arrives),
 which have the same number in both maps.
 
---teleports AREA:MAP,...: the silent teleporters from line to line (Teleport_Line) that lead to these areas go to those maps: lines 1305 (1307 if none comes back
+--teleports AREA:MAP,...: the silent teleporters from line to line (Teleport_Line), and the portals that one can go through (Line_SetPortal), that lead to these areas go to those maps: lines 1305 (1307 if none comes back
 there, and 1306 where that one leads).
 """
 import argparse
@@ -30,6 +30,40 @@ def lumps_of(d):
     for i in range(n):
         p, size, name = struct.unpack_from('<ii8s', d, at + 16 * i)
         yield name.split(b'\0')[0].decode('latin1').upper(), d[p:p + size]
+
+
+def deepen_pockets(L, S, place, lines):
+    """zdoom lets one walk through a portal whatever is behind it. Here the player must fit behind the line until they are past it: small pockets get deeper."""
+    sector = lambda l, k: int(S[int(l[k])]['sector'])
+    around = collections.defaultdict(list)
+    for l in lines:
+        for k in {sector(l, k) for k in ('sidefront', 'sideback') if k in l}:
+            around[k].append(l)
+    for l in lines:
+        if l.get('special') != '156' or l.get('arg2', '0') == '0' or 'sideback' not in l:
+            continue
+        a, b = int(l['v1']), int(l['v2'])
+        (ax, ay), (bx, by) = place[a], place[b]
+        long = ((bx - ax) ** 2 + (by - ay) ** 2) ** .5
+        nx, ny = -(by - ay) / long, (bx - ax) / long            # to the left of the line: its back
+        pocket = around[sector(l, 'sideback')]
+        far = {int(m[e]) for m in pocket for e in ('v1', 'v2')} - {a, b}
+        depth = max(((place[v][0] - ax) * nx + (place[v][1] - ay) * ny for v in far), default=99)
+        if not 0 < depth < 24:
+            continue
+        ends = [v for v in far if (place[v][0] - ax) * nx + (place[v][1] - ay) * ny > depth - 1]
+        more = 32 - depth
+        corners = [place[v] for v in ends] + [(place[v][0] + nx * more, place[v][1] + ny * more) for v in ends]
+        x0, x1 = min(p[0] for p in corners), max(p[0] for p in corners)
+        y0, y1 = min(p[1] for p in corners), max(p[1] for p in corners)
+        other = [m for m in lines if not any(m is k for k in pocket) and max(place[int(m[e])][0] for e in ('v1', 'v2')) >= x0 and min(place[int(m[e])][0] for e in ('v1', 'v2')) <= x1
+                 and max(place[int(m[e])][1] for e in ('v1', 'v2')) >= y0 and min(place[int(m[e])][1] for e in ('v1', 'v2')) <= y1]
+        if other:
+            print(f'behind the portal {l.get("id")}: {depth:.0f} deep, and no room for more')
+            continue
+        for v in ends:
+            place[v] = place[v][0] + nx * more, place[v][1] + ny * more
+        print(f'behind the portal {l.get("id")}: {depth:.0f} deep, now 32')
 
 
 def shared_stairs(L, S, C, place, area, want, other, to_map):
@@ -132,6 +166,7 @@ def main():
     ap.add_argument('--areas', default='')
     ap.add_argument('--stairs', help='AREA:MAP')
     ap.add_argument('--teleports', help='AREA:MAP,...')
+    ap.add_argument('--stretch', action='append', default=[], help='X0,Y0,X1,Y1: layers closer than a unit in this box, one behind the other in y, get a unit each: four times their distance from Y1')
     ap.add_argument('--out')
     a = ap.parse_args()
     z = zipfile.ZipFile(a.pk3)
@@ -187,14 +222,22 @@ def main():
     else:
         extra = []
 
+    for box in a.stretch:
+        x0, y0, x1, y1 = map(float, box.split(','))
+        for n in {int(l[e]) for l in lines for e in ('v1', 'v2')}:
+            x, y = place[n]
+            if x0 <= x <= x1 and y0 <= y <= y1:
+                place[n] = x, y1 - 4 * (y1 - y)
+    deepen_pockets(L, S, place, lines)
     landing = shared_stairs(L, S, C, place, area, want, *map(int, a.stairs.split(':'))) if a.stairs else None
     parts = dict(map(int, p.split(':')) for p in a.teleports.split(',')) if a.teleports else {}
-    number_of = lambda l: min(int(l['id']), int(l['arg1']) if l.get('special') == '215' else int(l['id']))      # the same for both of a pair
+    leads = lambda l: l['arg1'] if l.get('special') == '215' else l['arg0'] if l.get('special') == '156' and l.get('arg2', '0') != '0' else None
+    number_of = lambda l: min(int(l['id']), int(leads(l) or l['id']))      # the same for both of a pair
     changed = []
     for l in L if parts else ():
-        for m in L if l.get('special') == '215' and area(l) in want else ():
-            if m.get('id') == l['arg1'] and area(m) in parts:
-                back = m.get('special') == '215' and m['arg1'] == l.get('id')
+        for m in L if leads(l) and area(l) in want else ():
+            if m.get('id') == leads(l) and area(m) in parts:
+                back = leads(m) is not None and leads(m) == l.get('id')
                 if number_of(m) > 0x7ff:
                     raise SystemExit(f'the number of the line is too high: {number_of(m)}')
                 changed.append((l, dict(special='1305' if back else '1307', arg0=str(parts[area(m)] << 12 | number_of(m)), arg1='0')))
@@ -202,7 +245,7 @@ def main():
                     landing = landing or tuple(str(sum(p) / 2) for p in zip(place[int(l['v1'])], place[int(l['v2'])]))
                 break
     for m in L if parts else ():            # where one arrives from there and cannot go back
-        if area(m) in want and m.get('id') and 'special' not in m and any(l.get('special') == '215' and l['arg1'] == m['id'] and area(l) in parts for l in L):
+        if area(m) in want and m.get('id') and 'special' not in m and any(leads(l) == m['id'] and area(l) in parts for l in L):
             changed.append((m, dict(special='1306', arg0=m['id'])))
             landing = landing or tuple(str(sum(p) / 2) for p in zip(place[int(m['v1'])], place[int(m['v2'])]))
     for l, new in changed:
@@ -240,24 +283,37 @@ def main():
                 l[k] = new('sidedef', l[k])
                 sides.append(dict(s, sector=new('sector', s['sector'])))
         write('linedef', l)
+    scale = {}
+    for name, body in re.findall(r'(?im)^\s*(?:wall)?texture\s+"?([^",\s]+)"?[^{]*\{(.*?)\n\}', z.read('TEXTURES.txt').decode('latin1'), re.S):
+        f = dict((k.lower(), float(v)) for k, v in re.findall(r'(?i)([xy]scale)\s+([\d.]+)', body))
+        scale[name.upper()] = f.get('xscale', 1), f.get('yscale', 1)
     for s in sides:
+        for part in 'top', 'middle', 'bottom':          # zdoom counts offsets in pixels of the picture, which is scaled below
+            by = scale.get(s.get('texture' + part, '-').strip('"').upper(), (1, 1))
+            for c, n in zip('xy', by):
+                key = f'offset{c}_{part[:3] if part != "bottom" else part}'
+                whole = float(s.get('offset' + c, 0))
+                if n != 1 and whole + float(s.get(key, 0)):
+                    s[key] = str((whole + float(s.get(key, 0))) / n - whole)
         write('sidedef', s)
     for n in numbers['vertex']:
-        write('vertex', dict(x=moved[n][0], y=moved[n][1]) if n in moved else V[n])
+        write('vertex', dict(zip('xy', moved.get(n, place[n]))))
     for n in numbers['sector']:
         write('sector', C[n])
     for t in things:
         write('thing', t)
 
     names = {v.strip('"').upper() for b in sides + [C[n] for n in numbers['sector']] for k, v in b.items() if k.startswith('texture')}
-    scale = {}
-    for name, body in re.findall(r'(?im)^\s*(?:wall)?texture\s+"?([^",\s]+)"?[^{]*\{(.*?)\n\}', z.read('TEXTURES.txt').decode('latin1'), re.S):
-        f = dict((k.lower(), float(v)) for k, v in re.findall(r'(?i)([xy]scale)\s+([\d.]+)', body))
-        scale[name.upper()] = f.get('xscale', 1), f.get('yscale', 1)
+    files = {i.filename.partition('/')[2].split('.')[0].upper() for i in z.infolist() if i.filename.startswith(('TEXTURES/', 'FLATS/'))}
+    called = {}             # a texture whose picture has another name
+    for name, patch in re.findall(r'(?im)^\s*(?:wall)?texture\s+"?([^",\s]+)"?[^{]*\{[^}]*?patch\s+"?([^",\s]+)', z.read('TEXTURES.txt').decode('latin1')):
+        if name.upper() in names and name.upper() not in files:
+            called[patch.upper()] = name.upper()
     walls, flats = [], []
     for i in z.infolist():
         folder, _, name = i.filename.partition('/')
         name = name.split('.')[0].upper()
+        name = called.get(name, name) if name not in names else name
         if folder not in ('TEXTURES', 'FLATS') or name not in names:
             continue
         b = z.read(i)
@@ -265,7 +321,11 @@ def main():
             flats.append((name, b))
             continue
         if b[:4] != b'\x89PNG':
-            lost['own pictures that are not PNG: ' + name] += 1
+            w, h = struct.unpack_from('<hh', b) if len(b) > 8 else (0, 0)
+            if 0 < w <= 1024 and 0 < h <= 256 and 8 + 4 * w < len(b) and max(struct.unpack_from(f'<{w}I', b, 8)) < len(b):
+                walls.append((name, b))         # as Doom has them
+            else:
+                lost['own pictures of an unknown kind: ' + name] += 1
             continue
         im = Image.open(io.BytesIO(b), formats=['PNG']).convert('RGBA')
         sx, sy = scale.get(name, (1, 1))

@@ -127,6 +127,12 @@ void I_ProcessKeyEvents(void)
         const int t = _g->gamestate == GS_LEVEL ? _g->leveltime - 105 : -1;
         if (t >= 0 && t < walk[0]) keys |= KBIT(KEYD_UP);
         if (t >= walk[0] + 70 && t < walk[0] + 70 + walk[1]) keys |= KBIT(KEYD_DOWN);
+        static int told;
+        if (t >= 0 && t / 10 != told && _g->player.mo)
+        {
+            told = t / 10;
+            printf("walk: tic %d, map %d, at %d %d %d, keys %x\n", t, _g->gamemap, _g->player.mo->x >> 16, _g->player.mo->y >> 16, _g->player.mo->z >> 16, (unsigned)keys);
+        }
     }
 #endif
 #if DOOM_TOUR

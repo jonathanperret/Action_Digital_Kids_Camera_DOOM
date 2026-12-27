@@ -10,6 +10,7 @@ and zdoom does not, so each picture used in the other place is made again as one
 counted in the report: fractions of a unit, offsets for each part of a side, panned, turned and scaled floors (quarter turns are kept), light for one plane or
 side, translucency, mirrors, horizons, transferred heights.
 """
+import math
 import argparse
 import collections
 import io
@@ -121,7 +122,11 @@ class Art:
     def wall(self, name):
         t = self.walls[name]
         if isinstance(t, bytes):
-            return self.png(t)
+            if t[:4] == b'\x89PNG':
+                return self.png(t)
+            p = Picture(*struct.unpack_from('<hh', t))      # a picture as Doom has them
+            draw_patch(p, t, 0, 0)
+            return p
         p = Picture(t[0], t[1])
         for x, y, n in t[2]:
             if self.patches[n] in self.lumps:
@@ -229,7 +234,7 @@ def main():
             for x in arts:
                 if name in x.walls:
                     p = x.wall(name)
-                    if sum(c is not None for c in p.px) * 16 < len(p.px):
+                    if x not in arts[:len(own)] and sum(c is not None for c in p.px) * 16 < len(p.px):
                         continue        # an old Freedoom has patches of one pixel for those not drawn yet
                     cache[name] = p, True
                     break
@@ -280,6 +285,21 @@ def main():
         # ---- vertices: whole units, equal ones joined
         place = [(round(number(v, 'x')), round(number(v, 'y'))) for v in V]
         joined = {}
+        uses, hung = collections.defaultdict(list), []          # a picture that hangs just in front of a wall stays in front of it
+        for l in L:
+            free = 'sideback' in l and S[int(l['sidefront'])]['sector'] == S[int(l['sideback'])]['sector']
+            shown = [k for k in ('sidefront', 'sideback') if k in l and S[int(l[k])].get('texturemiddle', '-') != '-']
+            for e in 'v1', 'v2':
+                uses[int(l[e])].append(free and len(shown) == 1)
+            if free and len(shown) == 1:
+                hung.append((l, 1 if shown[0] == 'sidefront' else -1))
+        for l, towards in hung:
+            p, q = int(l['v1']), int(l['v2'])
+            if len(uses[p]) == len(uses[q]) == 1:
+                (ax, ay), (bx, by) = ((number(V[n], 'x'), number(V[n], 'y')) for n in (p, q))
+                for n, x, y in (p, ax, ay), (q, bx, by):
+                    step = lambda v, d: math.ceil(v) if d > 0 else math.floor(v) if d < 0 else round(v)
+                    place[n] = step(x, (by - ay) * towards), step(y, (ax - bx) * towards)
 
         def root(p):
             while p in joined:
@@ -401,6 +421,8 @@ def main():
                 special = 300 + arg[3]
             elif kind == 9 and not two:
                 special = 302
+            elif kind == 194 and 0 < arg[0] < 1024 and arg[2] < 32:     # Ceiling_RaiseInstant(tag, -, eighths)
+                special, tag = 308, arg[2] << 10 | arg[0]
             elif kind in range(1303, 1308):  # tools/udmf_areas.py --stairs
                 special, tag = kind - 1000, arg[0]
             elif kind == 215:   # Teleport_Line(own number, the other's, reversed): Boom's silent one
