@@ -85,7 +85,7 @@ static void scan(mobj_t *mo)
 int plat_bench(void)
 {
     static int asked, done;
-    if (_g->gamestate == GS_DEMOSCREEN && !asked) { asked = 1; G_DeferedInitNew(sk_hard, 1, 1); }
+    if (_g->gamestate == GS_DEMOSCREEN && !asked) { asked = 1; G_DeferedInitNew(sk_hard, 1, START_MAP); }
     if (_g->gamestate != GS_LEVEL || _g->leveltime < 40 || done) return done;
     done = 1;
     {   /* the speaker's rate: 1024 samples a block */

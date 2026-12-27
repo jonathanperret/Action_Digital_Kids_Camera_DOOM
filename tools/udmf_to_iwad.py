@@ -369,7 +369,7 @@ def main():
                 report['portals that one can only go through one way'] += 1
             else:
                 report['portals that are not a pair of lines left out'] += n
-        report['portals'] = len(portal)
+        report['portals'] += len(portal)
         upper, opened = {}, set()       # Sector_SetPortal(tag, 0, 1): ceilings open to what is above them, a part of the map that is elsewhere
         for l in L:
             if l.get('special') == '57' and l.get('arg1', '0') == '0' and l.get('arg2', '0') == '1':

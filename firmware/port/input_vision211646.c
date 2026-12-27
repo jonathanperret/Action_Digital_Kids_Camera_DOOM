@@ -116,10 +116,18 @@ void I_ProcessKeyEvents(void)
 
 #if DOOM_ONE_MAP && !DOOM_BENCH
     static int started;
-    if (_g->gamestate == GS_DEMOSCREEN && !started) { started = 1; G_DeferedInitNew(sk_medium, 1, 1); }
+    if (_g->gamestate == GS_DEMOSCREEN && !started) { started = 1; G_DeferedInitNew(sk_medium, 1, START_MAP); }
 #endif
 #if DOOM_BENCH
     if (!plat_bench()) return;
+#endif
+#ifdef WALK      /* a test that walks by itself, 3 s after the start of the game: this many tics forward, then after 2 s so many backward */
+    {
+        static const int walk[] = { WALK };
+        const int t = _g->gamestate == GS_LEVEL ? _g->leveltime - 105 : -1;
+        if (t >= 0 && t < walk[0]) keys |= KBIT(KEYD_UP);
+        if (t >= walk[0] + 70 && t < walk[0] + 70 + walk[1]) keys |= KBIT(KEYD_DOWN);
+    }
 #endif
 #if DOOM_TOUR
     keys = tour_keys();

@@ -33,7 +33,7 @@ uint16_t tour_keys(void)
     case GS_DEMOSCREEN:
         if (t > 1500u && !leaving) {
             leaving = 1;
-            if (!strcmp(_g->savegamestrings[0], "EMPTY")) G_DeferedInitNew(sk_hard, 1, 1);
+            if (!strcmp(_g->savegamestrings[0], "EMPTY")) G_DeferedInitNew(sk_hard, 1, START_MAP);
             else { G_LoadGame(0); _g->gameaction = ga_nothing; }
         }
         return 0;

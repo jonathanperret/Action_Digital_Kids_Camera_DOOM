@@ -13,7 +13,7 @@ time, so both get the whole of the stairs between them, and the game goes from o
 which have the same number in both maps.
 
 --teleports AREA:MAP,...: the silent teleporters from line to line (Teleport_Line) that lead to these areas go to those maps: lines 1305 (1307 if none comes back
-there).
+there, and 1306 where that one leads).
 """
 import argparse
 import collections
@@ -201,6 +201,10 @@ def main():
                 if back:
                     landing = landing or tuple(str(sum(p) / 2) for p in zip(place[int(l['v1'])], place[int(l['v2'])]))
                 break
+    for m in L if parts else ():            # where one arrives from there and cannot go back
+        if area(m) in want and m.get('id') and 'special' not in m and any(l.get('special') == '215' and l['arg1'] == m['id'] and area(l) in parts for l in L):
+            changed.append((m, dict(special='1306', arg0=m['id'])))
+            landing = landing or tuple(str(sum(p) / 2) for p in zip(place[int(m['v1'])], place[int(m['v2'])]))
     for l, new in changed:
         l.update(new)
         print(f'teleporter to another map: {place[int(l["v1"])]} {place[int(l["v2"])]}, {new}')

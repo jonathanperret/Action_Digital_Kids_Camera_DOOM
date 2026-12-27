@@ -918,9 +918,9 @@ void P_SpawnPlayer (const mapthing_t* mthing)
     x    = mthing->x << FRACBITS;
     y    = mthing->y << FRACBITS;
     z    = ONFLOORZ;
-#ifdef START_AT     /* a test that starts elsewhere: x, y, angle */
+#ifdef START_AT     /* a test that starts elsewhere: x, y, angle, in START_MAP */
     static const int start_at[] = { START_AT };
-    if (_g->gamemap == 1) x = start_at[0] << FRACBITS, y = start_at[1] << FRACBITS;
+    if (_g->gamemap == START_MAP) x = start_at[0] << FRACBITS, y = start_at[1] << FRACBITS;
 #endif
     mobj = P_SpawnMobj (x,y,z, MT_PLAYER);
 
@@ -928,7 +928,7 @@ void P_SpawnPlayer (const mapthing_t* mthing)
 
     mobj->angle      = ANG45 * (mthing->angle/45);
 #ifdef START_AT
-    if (_g->gamemap == 1) mobj->angle = ANG45 * (start_at[2] / 45);
+    if (_g->gamemap == START_MAP) mobj->angle = ANG45 * (start_at[2] / 45);
 #endif
     mobj->health     = p->health;
 

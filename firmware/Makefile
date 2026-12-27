@@ -12,6 +12,7 @@
 #   TOUR=8        for tests: the game plays itself, 8 seconds in each map (port/tour.c)
 #   BENCH=1       for tests: times the drawing of some views of E1M1 (port/bench.c)
 #   ONE_MAP=1     for the data of tools/pack_map.py: starts in the map, without the title, and again there after the exit
+#   START_MAP=3   a test: starts in this map
 #   DRAWSEGS=192  the most wall pieces in a view (GBADoom/include/r_defs.h, MAXDRAWSEGS)
 #   DEPTH=3       portals seen one behind another (GBADoom/source/r_hotpath.iwram.c)
 #   ROW=336       bytes from a row of the engine's picture to the next, 320 of them shown (GBADoom/include/doomdef.h, SCREENPITCH)
@@ -30,6 +31,7 @@ DOOM_STATS ?= 1
 TOUR    ?= 0
 BENCH   ?= 0
 ONE_MAP ?= 0
+START_MAP ?= 1
 ROW     ?= 336
 DEPTH   ?= 3
 
@@ -53,7 +55,7 @@ MUSIC_WAD := ../wad/shareware/doom1.wad
 CFLAGS := $(EXTRA_CFLAGS) -g -O2 -std=gnu23 -mappotech -fno-delayed-branch -fno-pic -ffunction-sections -fdata-sections -fno-common -Wall -Wextra \
     -I$(GBA)/include -I$(PORT) -I$(BUILD)/music -Iboards/vision-211646 -I$(PLATFORM) \
     -Wno-switch-outside-range -Wno-unused -Wno-sign-compare -Wno-incompatible-pointer-types -Wno-implicit-fallthrough \
-    -Wno-missing-field-initializers -Wno-old-style-declaration -Wno-enum-conversion -Wno-uninitialized -Wno-maybe-uninitialized -Wno-switch -Wno-unused-parameter -Wno-array-bounds -Wno-stringop-overflow -DDOOM_STATS=$(DOOM_STATS) -DDOOM_TOUR=$(TOUR) -DDOOM_BENCH=$(BENCH) -DDOOM_ONE_MAP=$(ONE_MAP) $(if $(DRAWSEGS),-DMAXDRAWSEGS=$(DRAWSEGS)) $(if $(BENCH_SPOTS),"-DBENCH_SPOTS=$(BENCH_SPOTS)") '-DSCREENPITCH=($(ROW)/2)' -DPORTAL_DEPTH=$(DEPTH)
+    -Wno-missing-field-initializers -Wno-old-style-declaration -Wno-enum-conversion -Wno-uninitialized -Wno-maybe-uninitialized -Wno-switch -Wno-unused-parameter -Wno-array-bounds -Wno-stringop-overflow -DDOOM_STATS=$(DOOM_STATS) -DDOOM_TOUR=$(TOUR) -DDOOM_BENCH=$(BENCH) -DDOOM_ONE_MAP=$(ONE_MAP) -DSTART_MAP=$(START_MAP) $(if $(DRAWSEGS),-DMAXDRAWSEGS=$(DRAWSEGS)) $(if $(BENCH_SPOTS),"-DBENCH_SPOTS=$(BENCH_SPOTS)") '-DSCREENPITCH=($(ROW)/2)' -DPORTAL_DEPTH=$(DEPTH)
 
 .PHONY: all clean FORCE
 all: $(BUILD)/doom.elf $(BUILD)/doom.wad
