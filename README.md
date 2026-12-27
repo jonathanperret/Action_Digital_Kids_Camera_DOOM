@@ -17,6 +17,7 @@
 >
 > MYHOUSE.WAD (Steve Nelson's `myhouse.pk3`), in parts that are in memory one at a time: [tools/build_myhouse.py](tools/build_myhouse.py) makes its data file from the PK3 and
 > `doom2.wad`, and `make ONE_MAP=1 WAD_KB=2512 DRAWSEGS=768 MUSIC_WAD=doom2.wad "EXTRA_CFLAGS=-DWAD_FILE=\\\"APPS/myhouse.wad\\\""` the program. Doors that swing there rise here.
+> [tools/walk/walk.py](tools/walk/walk.py) walks it from the start to the exit in the emulator, by itself; it takes about ten minutes and is run by hand, not with the tests.
 >
 > The two cameras below, which need the C SDK, are on the other branches; the rest of this page, `docs/`, and the
 > scripts of `tools/` that launch, install or talk to those builds (all but `pack_upstream.py`, `wad_trim.py`, `view_tables.py`, `music/`, `e1maps/` and
