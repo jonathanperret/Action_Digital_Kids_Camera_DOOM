@@ -281,6 +281,7 @@ def without_slivers(lines, sectors):
         a, b, thin = pair
         seen = lambda l: next((k for k in range(5, len(l)) if l[k][5] != thin), None)
         action = a[3:5] if a[3] else b[3:5]
+        used_from = [tuple(v) for v in (a if a[3] else b)[:2]] if action[0] else None    # a line is used from its front: the new one faces as this one did
         if seen(a) is None:
             a, b = b, a
         near, far = seen(a), seen(b)        # the sides that one can stand at
@@ -293,6 +294,8 @@ def without_slivers(lines, sectors):
             for s, seen_through in zip(a[5:], b[5:] if len(a) == 7 else []):
                 if s[4] == '-':
                     s[4] = seen_through[4]
+            if len(a) == 7 and used_from == [tuple(v) for v in a[1::-1]]:
+                a[:] = [a[1], a[0], *a[2:5], a[6], a[5]]
             gone.add(id(b))
             report['lines on the same place that became one'] += 1
             continue
@@ -317,6 +320,8 @@ def without_slivers(lines, sectors):
             return s
         new = [joined(a, near, b)] + ([joined(b, far, a)] if far is not None else [])
         p, q = a[:2] if near == 5 else a[1::-1]
+        if len(new) == 2 and used_from == [tuple(q), tuple(p)]:
+            p, q, new = q, p, new[::-1]
         a[:] = [p, q, (a[2] | b[2]) & ~4 | 4 * (len(new) == 2), *action, *new]
         gone.add(id(b))
         report['lines on the same place that became one'] += 1

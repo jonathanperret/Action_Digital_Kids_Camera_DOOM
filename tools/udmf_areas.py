@@ -19,11 +19,14 @@ import argparse
 import collections
 import io
 import json
+import math
 import re
 import struct
 import zipfile
 
 from PIL import Image
+
+RISING = 29000          # the numbers of the sectors that become doors
 
 
 def lumps_of(d):
@@ -76,6 +79,101 @@ def deepen_pockets(L, S, place, lines):
         for v in ends:
             place[v] = place[v][0] + nx * more, place[v][1] + ny * more
         print(f'behind the portal {l.get("id")}: {depth:.0f} deep, now 32')
+
+
+def rising_doors(L, S, C, place, lines):
+    """zdoom's doors that swing or slide are pieces of wall that move (polyobjects). Here what fills the doorway becomes a door of Doom's own kind, with the same picture and
+    the same lock on each side. The one that stays open once turned (Polyobj_RotateLeft or Right) is a ceiling that goes up for good."""
+    sector = lambda l, k: int(S[int(l[k])]['sector'])
+    ends = lambda l: (place[int(l['v1'])], place[int(l['v2'])])
+    middle = lambda l: tuple(sum(p) / 2 for p in zip(*ends(l)))
+    pictures = collections.defaultdict(collections.Counter)
+    for l in L:
+        if l.get('special') == '5':             # Polyobj_ExplicitLine(number, ...): the door itself, elsewhere on the map
+            pictures[l.get('arg0')][S[int(l['sidefront'])].get('texturemiddle', '"-"')] += math.dist(*ends(l))
+    users = collections.Counter(sector(l, k) for l in lines for k in ('sidefront', 'sideback') if k in l)
+
+    def sector_at(x, y):
+        best = None
+        for l in lines:
+            (ax, ay), (bx, by) = ends(l)
+            if (ay > y) != (by > y):
+                at = ax + (y - ay) / (by - ay) * (bx - ax)
+                if at > x and (best is None or at < best[0]):
+                    best = at, l, 'sidefront' if by < ay else 'sideback'
+        return sector(*best[1:]) if best and best[2] in best[1] else None
+
+    doors = collections.defaultdict(list)
+    for l in lines:
+        if l.get('special') in ('2', '3', '7', '8') and l.get('playeruse') == 'true':
+            doors[l['arg0']].append(l)
+    for n, faces in sorted(doors.items(), key=lambda d: int(d[0])):
+        stays = faces[0]['special'] in ('2', '3')
+        (ax, ay), (bx, by) = ends(faces[0])
+        long = math.dist((ax, ay), (bx, by))
+        if len(faces) == 2:
+            dx, dy = (q - p for p, q in zip(middle(faces[0]), middle(faces[1])))
+        elif stays:                             # used from its front only: the door is just behind the line
+            dx, dy = -(by - ay) / long, (bx - ax) / long
+        else:
+            print(f'door {n}: {len(faces)} lines, left out')
+            continue
+        inner = collections.Counter(sector_at(ax + (bx - ax) * u + dx * w + .003, ay + (by - ay) * u + dy * w + .004) for u in (.1, .3, .5, .7, .9) for w in (.2, .5, .8))
+        centre = {sector_at(ax + (bx - ax) * u + dx * .5 + .003, ay + (by - ay) * u + dy * .5 + .004) for u in (.1, .5, .9)}
+        door = {s for s in inner if s is not None and (s in centre or users[s] <= 5)}
+        if not door or any('id' in C[s] for s in door):
+            print(f'door {n}: no place for it, left out')
+            continue
+        picture = next((p for p, _ in pictures[n].most_common() if p.startswith('"PANEL')), '"PANEL2"')
+        height = max(float(C[s]['heightceiling']) - float(C[s]['heightfloor']) for s in door)
+        if len({C[s]['heightfloor'] for s in door}) == 1:      # one sector: a door opens as far as the lowest ceiling around it, which its other half would be
+            whole = min(door)
+            for side in S:
+                if int(side['sector']) in door:
+                    side['sector'] = str(whole)
+            door = {whole}
+        else:
+            print(f'door {n}: its floor is not level')
+        for s in door:
+            C[s].update(id=str(RISING + int(n)), heightceiling=C[s]['heightfloor'])
+        locks = [(middle(l), l.get('locknumber')) for l in faces]
+        for l in faces:
+            for k in ('special', 'arg0', 'arg1', 'arg2', 'arg3', 'arg4', 'locknumber', 'playeruse', 'repeatspecial'):
+                l.pop(k, None)
+        made = []
+        for l in lines:
+            if 'sideback' not in l or (sector(l, 'sidefront') in door) == (sector(l, 'sideback') in door):
+                continue
+            (px, py), (qx, qy) = ends(l)
+            if abs((qx - px) * (by - ay) - (qy - py) * (bx - ax)) > .1 * long * math.dist((px, py), (qx, qy)):
+                continue                        # its edges, in the door frame
+            if sector(l, 'sidefront') in door:  # a line is used from its front
+                l['v1'], l['v2'], l['sidefront'], l['sideback'] = l['v2'], l['v1'], l['sideback'], l['sidefront']
+            S[int(l['sidefront'])].update(texturetop=picture, offsetx='0', offsety='0')
+            for k in ('offsetx_top', 'offsety_top'):
+                S[int(l['sidefront'])].pop(k, None)
+            nearest, lock = min(locks, key=lambda k: math.dist(k[0], middle(l)))
+            if stays and (middle(l)[0] - ax) * dx + (middle(l)[1] - ay) * dy > .5:
+                continue                        # used from one side only
+            l.update(special='41' if stays else '12', arg0=str(RISING + int(n)), arg1='32', arg2=str(round(height)) if stays else '105', playeruse='true')
+            if not stays:
+                l['repeatspecial'] = 'true'
+            if lock:
+                l['locknumber'] = lock
+            made.append((middle(l), lock))
+        print(f'door {n}: {picture}, sectors {sorted(door)}, {height:.0f} high, faces {made}{", stays open" if stays else ""}')
+    for l in lines:                             # the two leaves of a double door: one door, for the same reason
+        if 'sideback' in l:
+            a, b = sorted((sector(l, 'sidefront'), sector(l, 'sideback')))
+            one, two = C[a].get('id', '0'), C[b].get('id', '0')
+            if one != two and min(int(one), int(two)) >= RISING:
+                for side in S:
+                    if int(side['sector']) == b:
+                        side['sector'] = str(a)
+                for m in lines:
+                    if m.get('special') == '12' and m['arg0'] == two:
+                        m['arg0'] = one
+                print(f'doors {int(one) - RISING} and {int(two) - RISING}: one door')
 
 
 def shared_stairs(L, S, C, place, area, want, other, to_map):
@@ -241,6 +339,7 @@ def main():
             if x0 <= x <= x1 and y0 <= y <= y1:
                 place[n] = x, y1 - 4 * (y1 - y)
     deepen_pockets(L, S, place, lines)
+    rising_doors(L, S, C, place, lines)
     landing = shared_stairs(L, S, C, place, area, want, *map(int, a.stairs.split(':'))) if a.stairs else None
     parts = dict(map(int, p.split(':')) for p in a.teleports.split(',')) if a.teleports else {}
     leads = lambda l: l['arg1'] if l.get('special') == '215' else l['arg0'] if l.get('special') == '156' and l.get('arg2', '0') != '0' else None
