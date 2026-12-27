@@ -3,7 +3,7 @@
 
     python3 walk.py WORK myhouse.wad --cc or1k-appotech-elf-gcc --doom2 doom2.wad [--vpc vision-print-cam] [--shots DIR]
 
-WORK is the folder of build_myhouse.py --work. It takes about ten minutes, so it is run by hand: it is not one of the tests of tools/tests.
+WORK is the folder of build_myhouse.py --work. It takes about six minutes, so it is run by hand: it is not one of the tests of tools/tests.
 Needs numpy. The program that walks is made in firmware/build-walk, and stays there: it also shows the walk on the emulator's page."""
 import argparse, os, re, subprocess, sys
 from pathlib import Path
@@ -54,8 +54,17 @@ def main():
         a.shots.mkdir(parents=True, exist_ok=True)
         shots = ['--shot-every', f'4:{a.shots.resolve()}/w']
     log = work / 'walk.log'
+    lost = 0
     with open(log, 'w') as out:
-        subprocess.run([vpc / 'emu/target/release/vpcemu', elf, '--sd', card, '--seconds', str(a.seconds), *shots], stdout=out, stderr=subprocess.STDOUT)
+        emulator = subprocess.Popen([vpc / 'emu/target/release/vpcemu', elf, '--sd', card, '--seconds', str(a.seconds), *shots], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                    text=True, errors='replace')
+        for line in emulator.stdout:
+            out.write(line)
+            lost = lost + 1 if 'route: STUCK' in line else 0 if 'route: step' in line and 'led to' in line else lost
+            if 'zdoom: map 15,' in line or lost == 3:       # there, or it will not get there any more
+                emulator.kill()
+                break
+        emulator.wait()
     said = log.read_text(errors='replace')
 
     for line in re.findall(r'route: (STUCK.*)', said):

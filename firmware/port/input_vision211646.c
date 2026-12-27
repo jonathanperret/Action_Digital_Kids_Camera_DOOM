@@ -107,6 +107,12 @@ static uint32_t route_keys(void)
     {
         printf("route: step %d led to map %d at %d %d\n", step, _g->gamemap, (int)(mo->x >> 16), (int)(mo->y >> 16));
         step += r[0] == 'G' && step + 1 < steps && route[step + 1].what == 'X' ? 2 : 1, since = -1;
+        for (int i = step; i < steps && i < step + 12; i++)       /* it slid there early: on with the first step for this map */
+            if ((route[i].what == 'G' || route[i].what == 'X') && route[i].a == _g->gamemap)
+            {
+                step = i;
+                break;
+            }
         return 0;
     }
     if (since < 0)
@@ -168,6 +174,12 @@ static uint32_t route_keys(void)
     }
     if (turn_to(mo, tx, ty, &off) > ANG45 / 4) return 0;    /* turns first, so that it stays on its line */
     held = KBIT(KEYD_UP);
+    if (moved > 1 && mo->z <= mo->floorz)       /* goes slowly over an edge: nothing slows it in the air, and it would miss the landing */
+    {
+        const uint32_t fine = R_PointToAngle2(0, 0, mo->momx, mo->momy) >> ANGLETOFINESHIFT;
+        for (int ahead = 8; ahead <= 16 + moved * 10; ahead += 8)
+            if (R_PointInSector(mo->x + ahead * finecosine[fine], mo->y + ahead * finesine[fine])->floorheight < mo->floorz - 24 * FRACUNIT) return held = 0;
+    }
     if (moved > 3)      /* lets go of the key before a sharp turn: it slides ten times what it does in a tic */
     {
         const uint32_t way = R_PointToAngle2(0, 0, mo->momx, mo->momy);
