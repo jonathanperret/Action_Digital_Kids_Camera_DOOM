@@ -965,7 +965,9 @@ void P_SpawnPlayer (const mapthing_t* mthing)
 bool P_IsDoomnumAllowed(int doomnum)
 {
     // Do not spawn cool, new monsters if !commercial
-    if (_g->gamemode != commercial)
+    // Changed for the JT5295 port: unless the WAD has their pictures, as one made with doom2.wad does
+    const int type = P_FindDoomedNum(doomnum);
+    if (_g->gamemode != commercial && (type == NUMMOBJTYPES || _g->sprites[states[mobjinfo[type].spawnstate].sprite].numframes == 0))
         switch(doomnum)
         {
         case 64:  // Archvile

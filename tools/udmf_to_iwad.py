@@ -217,7 +217,7 @@ def main():
         ap.add_argument('--' + name, required=True)
     ap.add_argument('--art', action='append', default=[], help='a WAD with more walls and flats; may be given again')
     ap.add_argument('--thing', action='append', default=[], help='FROM=SPRITE:TO:OWN: things of type FROM become TO, whose sprite SPRITE gets the picture OWN. FROM=TO: they only become TO')
-    ap.add_argument('--sprite', action='append', default=[], help='a sprite the base does not have, from the --art')
+    ap.add_argument('--things-from', help='a WAD whose sprites and sounds replace those of the base: doom2.wad, when the base is the shareware one')
     ap.add_argument('--clear', type=float, default=0.5, help='two-sided middles with a lower alpha are left out, the others are opaque')
     ap.add_argument('--shortest', type=float, default=0, help='join the ends of lines shorter than this')
     a = ap.parse_args()
@@ -481,11 +481,12 @@ def main():
         sprite, to, picture = new.split(':')
         change[int(old)] = int(to)
         sprites += [(sprite + n[4:], b) for n, b in own[0] if n[:4] == picture]
-    for name in a.sprite:
-        found = next(([(n, b) for n, b in read_wad(m) if n[:4] == name and b] for m in a.art if any(n[:4] == name for n, _ in read_wad(m))), None)
-        if not found:
-            raise SystemExit(f'no sprite {name} in the --art')
-        sprites += found
+    if a.things_from:
+        full = read_wad(a.things_from)
+        s0, s1 = (next(i for i, (n, _) in enumerate(full) if n == m) for m in ('S_START', 'S_END'))
+        full_sounds = {n: b for n, b in full if n[:2] in ('DS', 'DP')}
+        i0, i1 = (next(i for i, (n, _) in enumerate(base) if n == m) for m in ('S_START', 'S_END'))
+        base = [(n, full_sounds.pop(n, b)) for n, b in base[:i0]] + [*full_sounds.items()] + full[s0:s1] + base[i1:]
     levels = [level(parse(dict(o)['TEXTMAP'].decode('latin1'))) for o in own]
 
     # ---- the WAD: the base without its maps, with these pictures

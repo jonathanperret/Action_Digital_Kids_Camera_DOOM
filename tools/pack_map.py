@@ -113,7 +113,8 @@ def pack_all(a, lumps, raw, base, engine):
             kind, mask, b = 'music', every if name == 'D_E1M1' or name == 'D_INTROA' and not a.bare else 0, base.get(name, b)
         elif name in pack.PICTURES or name.startswith('WI'):
             kind, mask, b = 'title and intermission', every if name == 'TITLEPIC' else 0, DOT if a.bare else base.get(name, b)
-        out.append((name, b, kind, mask))
+        if kind != 'sprites' or mask:           # the engine does without: a sprite with no frames is not drawn
+            out.append((name, b, kind, mask))
     out += [(n, base[n], 'tables, menus, status bar', every) for n in pack.STATUS_BAR]
 
     directory = 16 * (len(out) + 2 * len(maps))
