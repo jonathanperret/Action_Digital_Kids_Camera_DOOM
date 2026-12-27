@@ -161,8 +161,8 @@ DOOM_LOCKS = {1: 'RedCard', 2: 'BlueCard', 3: 'YellowCard', 4: 'RedSkull', 5: 'B
 WATCHED = {'9998', '9999'}      # things whose action is for who leaves or enters their sector
 
 
-def stepped_ceilings(m, steps=8):
-    """Rooms under a sloped ceiling (Plane_Align) where one can stand under its high end only: the ceiling becomes that many flat steps."""
+def stepped_slopes(m):
+    """Slopes (Plane_Align) that decide where one can go become flat steps: a ceiling that one can stand under at its high end only, a ground too high for one step."""
     V, L, S, C = (m[k] for k in ('vertex', 'linedef', 'sidedef', 'sector'))
     place = lambda v: (number(V[int(v)], 'x'), number(V[int(v)], 'y'))
     known = {place(i): i for i in range(len(V))}
@@ -173,18 +173,23 @@ def stepped_ceilings(m, steps=8):
         return str(known[p])
     slopes = {}
     for l in L:
-        way = int(number(l, 'arg1'))
-        if l.get('special') == '181' and way in (1, 2) and 'sideback' in l:
-            own, other = (int(S[int(l[k])]['sector']) for k in (('sidefront', 'sideback') if way == 1 else ('sideback', 'sidefront')))
-            floor, low, high = number(C[own], 'heightfloor'), number(C[own], 'heightceiling'), number(C[other], 'heightceiling')
-            if low - floor < 56 <= high - floor:
-                slopes[own] = (place(l['v1']), place(l['v2']), low, high)
+        for arg, plane in ('arg1', 'heightceiling'), ('arg0', 'heightfloor'):
+            way = int(number(l, arg))
+            if l.get('special') == '181' and way in (1, 2) and 'sideback' in l:
+                own, other = (int(S[int(l[k])]['sector']) for k in (('sidefront', 'sideback') if way == 1 else ('sideback', 'sidefront')))
+                floor, low, high = number(C[own], 'heightfloor'), number(C[own], plane), number(C[other], plane)
+                if plane == 'heightceiling' and low - floor < 56 <= high - floor:
+                    slopes.setdefault(own, (place(l['v1']), place(l['v2']), low, high, plane, 8))
+                elif plane == 'heightfloor' and abs(high - low) > 24:
+                    slopes.setdefault(own, (place(l['v1']), place(l['v2']), low, high, plane, math.ceil(abs(high - low) / 16)))
     around = lambda n: [(l, k) for l in L for k in ('sidefront', 'sideback') if k in l and int(S[int(l[k])]['sector']) == n]
-    for n, (a, b, low, high) in slopes.items():
+    for n, (a, b, low, high, plane, steps) in slopes.items():
         length = math.dist(a, b)
         away = lambda p: abs((p[0] - a[0]) * (b[1] - a[1]) - (p[1] - a[1]) * (b[0] - a[0])) / length
         along = lambda p: ((p[0] - a[0]) * (b[0] - a[0]) + (p[1] - a[1]) * (b[1] - a[1])) / length
         far = max(away(place(l[v])) for l, _ in around(n) for v in ('v1', 'v2'))
+        if plane == 'heightfloor' and far < abs(high - low):       # too steep to walk on
+            continue
         cuts = [round(far * k / steps) for k in range(1, steps)]
         for l in {id(l): l for l, _ in around(n)}.values():
             p, q = place(l['v1']), place(l['v2'])
@@ -211,7 +216,7 @@ def stepped_ceilings(m, steps=8):
             C.append(dict(C[n]))
             strips.append(len(C) - 1)
         for k, number_of in enumerate(strips):
-            C[number_of]['heightceiling'] = str(round(high - (high - low) * (k + .5) / steps))
+            C[number_of][plane] = str(round(high - (high - low) * (k + .5) / steps))
         strip = lambda p: strips[sum(away(p) > c for c in cuts)]
         for l, k in around(n):
             p, q = place(l['v1']), place(l['v2'])
@@ -230,7 +235,7 @@ def stepped_ceilings(m, steps=8):
                     left = (2 * middle[0] - right[0], 2 * middle[1] - right[1])
                     S.extend({'sector': str(strip(x))} for x in (right, left))
                     L.append({'v1': vertex(p), 'v2': vertex(q), 'sidefront': str(len(S) - 2), 'sideback': str(len(S) - 1), 'twosided': 'true'})
-        report['sloped ceilings made of steps'] += 1
+        report[f'sloped {plane[6:]}s made of steps'] += 1
 
 
 def cut_where_they_part(lines):
@@ -514,7 +519,7 @@ def main():
 
     def level(m):
         """The lumps of a map, and its size."""
-        stepped_ceilings(m)
+        stepped_slopes(m)
         V, L, S, C, T = (m[k] for k in ('vertex', 'linedef', 'sidedef', 'sector', 'thing'))
         inside = {}
         if scripts:

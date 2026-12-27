@@ -88,7 +88,7 @@ static uint32_t turn_to(mobj_t *mo, int32_t x, int32_t y, uint32_t *off)
 static uint32_t route_keys(void)
 {
     static const short route[][5] = { ROUTE };
-    static int step, since = -1, last, still, map, tries;
+    static int step, since = -1, last, still, tries;
     static int32_t x, y;
     const int steps = sizeof route / sizeof *route, now = _g->gamestate == GS_LEVEL ? _g->leveltime : 0;
     static uint32_t held;
@@ -99,11 +99,20 @@ static uint32_t route_keys(void)
     const bool walks = r[0] == 'G' || r[0] == 'X', again = now < last;
     last = now;
     held = 0;
+    static int32_t was_x, was_y;
+    static int was_map;
+    const bool led = was_map && !again && (was_map != _g->gamemap || P_AproxDistance(mo->x - was_x, mo->y - was_y) >> 16 > 60);
+    was_x = mo->x, was_y = mo->y, was_map = _g->gamemap;
+    if (led && walks)      /* somewhere else, maybe a step before the one that is for it */
+    {
+        printf("route: step %d led to map %d at %d %d\n", step, _g->gamemap, (int)(mo->x >> 16), (int)(mo->y >> 16));
+        step += r[0] == 'G' && step + 1 < steps && route[step + 1][0] == 'X' ? 2 : 1, since = -1;
+        return 0;
+    }
     if (since < 0)
     {
         since = now;
         still = tries = 0;
-        map = _g->gamemap;
         x = mo->x, y = mo->y;
         printf("route: step %d, %c %d %d %d %d; map %d, at %d %d %d, health %d%s%s\n", step, r[0], r[1], r[2], r[3], r[4], _g->gamemap, (int)(mo->x >> 16),
                (int)(mo->y >> 16), (int)(mo->z >> 16), _g->player.health, _g->player.message ? ", " : "", _g->player.message ? _g->player.message : "");
@@ -119,9 +128,8 @@ static uint32_t route_keys(void)
     if (_g->player.ammo[am_clip] < 20) _g->player.ammo[am_clip] = 50;
     const int moved = P_AproxDistance(mo->x - x, mo->y - y) >> 16;
     x = mo->x, y = mo->y;
-    if (again || map != _g->gamemap || moved > 60)      /* somewhere else */
+    if (again)
     {
-        if (r[0] == 'G') printf("route: step %d led elsewhere, map %d at %d %d\n", step, _g->gamemap, (int)(x >> 16), (int)(y >> 16));
         step++, since = -1;
         return 0;
     }
@@ -146,8 +154,9 @@ static uint32_t route_keys(void)
     }
     if (turn_to(mo, tx, ty, &off) > ANG45 / 4) return 0;    /* turns first, so that it stays on its line */
     held = KBIT(KEYD_UP);
-    still = moved < 1 ? still + 1 : still > 40 && still % 40 ? still + 1 : 0;
+    still = moved < 1 || still > 40 ? still + 1 : 0;
     if (still && still % 12 < 2) held = KBIT(KEYD_A);
+    if (still > 40 && still % 40 >= 20 && moved > 3) still = 0;     /* on its way again */
     if (still > 40) held = still % 40 < 8 ? KBIT(KEYD_DOWN) : still % 40 < 20 ? KBIT(still / 40 % 2 ? KEYD_L : KEYD_R) : held;     /* caught on something: back, then to one side */
     if (still > 260)
     {
