@@ -135,7 +135,7 @@ static byte spanstart[MAX_SCREENHEIGHT];                // killough 2/8/98
 
 typedef struct portal_s
 {
-    const line_t* line;
+    const line_t* line;                             // NULL: a ceiling that is open to what is above it
     int minx, maxx;
     short top[SCREENWIDTH], bottom[SCREENWIDTH];    // the rows between them are free, as with ceilingclip and floorclip
 } portal_t;
@@ -148,6 +148,21 @@ static const portal_t* window;          // the view being drawn is seen through 
 static const line_t* window_exit;       // and nothing behind this line is
 static drawseg_t* first_drawseg;
 static int first_vissprite;
+
+/* Ceilings with the flat F_UPPER (UPPERPIC) are open: the sky is drawn there, and over it the part of the map that belongs above them, which lies elsewhere in the
+ * map, at its own height. So a house can have a storey over a yard that is lower. Seen from below only: its floors are over the viewer's eyes. */
+static fixed_t upper_dx, upper_dy;      // from here to there
+static bool has_upper;
+
+void R_SetUpper(const line_t* below, const line_t* above)
+{
+    has_upper = below && above;
+    if (has_upper)
+    {
+        upper_dx = (above->v1.x - below->v1.x) << FRACBITS;
+        upper_dy = (above->v1.y - below->v1.y) << FRACBITS;
+    }
+}
 
 
 static const seg_t     *curline;
@@ -1713,6 +1728,32 @@ static void R_UpdateFlatCache(void)
 
 // New function, by Lee Killough
 
+static __attribute__((noinline)) portal_t* R_PortalOfLine(const line_t* line);
+
+//The portal for an open ceiling, or NULL if there is none left. One for all, but where a wall hangs between two parts of a column.
+static __attribute__((noinline)) portal_t* R_UpperPortal(const visplane_t* pl)
+{
+    for (int i = first_portal; i < num_portals; i++)
+    {
+        portal_t* const p = &portals[i];
+        int x;
+
+        if (p->line)
+            continue;
+
+        for (x = pl->minx; x <= pl->maxx; x++)
+        {
+            const int top = pl->limits[x].top, bottom = pl->limits[x].bottom;
+            if (top != 0xff && p->top[x] + 1 < p->bottom[x] && (top > p->bottom[x] || bottom < p->top[x]))
+                break;
+        }
+        if (x > pl->maxx)
+            return p;
+    }
+
+    return R_PortalOfLine(NULL);
+}
+
 static void R_DoDrawPlane(visplane_t *pl)
 {
     register int x;
@@ -1722,8 +1763,13 @@ static void R_DoDrawPlane(visplane_t *pl)
 
     if (pl->minx <= pl->maxx)
     {
-        if (pl->picnum == _g->skyflatnum)
+        if (IS_SKY(pl->picnum))
         { // sky flat
+
+            if (window && !window->line && pl->picnum != UPPERPIC)
+                return;     // it is there already
+
+            portal_t* const upper = pl->picnum == UPPERPIC && has_upper ? R_UpperPortal(pl) : NULL;
 
             // Normal Doom sky, only one allowed per level
             dcvars.texturemid = skytexturemid;    // Default y-offset
@@ -1748,6 +1794,14 @@ static void R_DoDrawPlane(visplane_t *pl)
 
                     dcvars.source = R_GetTextureColumn(tex, xc);
                     R_DrawColumn(&dcvars);
+
+                    if (upper)
+                    {
+                        upper->top[x] = min(upper->top[x], dcvars.yl - 1);
+                        upper->bottom[x] = max(upper->bottom[x], dcvars.yh + 1);
+                        upper->minx = min(upper->minx, x);
+                        upper->maxx = max(upper->maxx, x);
+                    }
                 }
             }
         }
@@ -2053,7 +2107,7 @@ static R_BSP_OPT visplane_t *new_visplane(unsigned hash)
 
 static R_BSP_OPT visplane_t *R_FindPlane(fixed_t height, int picnum, int lightlevel)
 {
-    if (picnum == _g->skyflatnum)
+    if (IS_SKY(picnum))
         height = lightlevel = 0;         // killough 7/19/98: most skies map together
 
     // New visplane algorithm uses hash table -- killough
@@ -2503,6 +2557,10 @@ static R_BSP_OPT void R_StoreWallRange(const int start, const int stop)
         // single sided line
         midtexture = texturetranslation[sidedef->midtexture];
 
+        /* Changed for the JT5295 port: no wall at a horizon, floor and ceiling go on to eye level. */
+        if (linedef->const_special == HORIZON_LINE)
+            midtexture = worldtop = worldbottom = 0;
+
         // a single sided line is terminal, so it must mark ends
         markfloor = markceiling = true;
 
@@ -2576,7 +2634,7 @@ static R_BSP_OPT void R_StoreWallRange(const int start, const int stop)
         worldlow = backsector->floorheight - viewz;
 
         // hack to allow height changes in outdoor areas
-        if (frontsector->ceilingpic == _g->skyflatnum && backsector->ceilingpic == _g->skyflatnum)
+        if (IS_SKY(frontsector->ceilingpic) && IS_SKY(backsector->ceilingpic))
             worldtop = worldhigh;
 
         markfloor = worldlow != worldbottom
@@ -2639,7 +2697,7 @@ static R_BSP_OPT void R_StoreWallRange(const int start, const int stop)
     if (frontsector->floorheight >= viewz)       // above view plane
         markfloor = false;
     if (frontsector->ceilingheight <= viewz &&
-            frontsector->ceilingpic != _g->skyflatnum)   // below view plane
+            !IS_SKY(frontsector->ceilingpic))   // below view plane
         markceiling = false;
 
     // calculate incremental stepping values for texture edges
@@ -2790,8 +2848,8 @@ static R_BSP_OPT void R_RecalcLineFlags(void)
                     side->bottomtexture)
 
                 // properly render skies (consider door "open" if both ceilings are sky):
-                && (backsector->ceilingpic !=_g->skyflatnum ||
-                    frontsector->ceilingpic!=_g->skyflatnum)
+                && (!IS_SKY(backsector->ceilingpic) ||
+                    !IS_SKY(frontsector->ceilingpic))
                 )
             )
         linedata->r_flags = RF_CLOSED;
@@ -2867,10 +2925,10 @@ static R_BSP_OPT void R_ClipWallSegment(int first, int last, bool solid)
 // and adds any visible pieces to the line list.
 //
 
-// The portal of a line, NULL if there is none left. The line may be in several segs.
+// The portal of a line, NULL if there is none left. The line may be in several segs. Without a line: a new one.
 static __attribute__((noinline)) portal_t* R_PortalOfLine(const line_t* line)
 {
-    for (int i = first_portal; i < num_portals; i++)
+    for (int i = first_portal; line && i < num_portals; i++)
         if (portals[i].line == line)
             return &portals[i];
 
@@ -3038,7 +3096,7 @@ static R_BSP_OPT void R_Subsector(int num)
     }
 
 
-    if(frontsector->ceilingheight > viewz || (frontsector->ceilingpic == _g->skyflatnum))
+    if(frontsector->ceilingheight > viewz || IS_SKY(frontsector->ceilingpic))
     {
         ceilingplane = R_FindPlane(frontsector->ceilingheight,     // killough 3/8/98
                                        frontsector->ceilingpic,
@@ -3359,9 +3417,9 @@ static void R_RenderPortals(void)
     for (int i = first; i < last; i++)
     {
         const portal_t* const p = &portals[i];
-        const line_t* const exit = R_PortalExit(p->line);
+        const line_t* const exit = p->line ? R_PortalExit(p->line) : NULL;
 
-        if (p->minx > p->maxx || !exit)
+        if (p->minx > p->maxx || (p->line && !exit))
             continue;
 
         const fixed_t x0 = viewx, y0 = viewy, z0 = viewz, sin0 = viewsin, cos0 = viewcos;
@@ -3372,7 +3430,13 @@ static void R_RenderPortals(void)
         const int first_vissprite0 = first_vissprite, vissprites0 = num_vissprite;
         short* const opening0 = _g->lastopening;
 
-        R_MoveView(p->line, exit);
+        if (exit)
+            R_MoveView(p->line, exit);
+        else
+        {
+            viewx += upper_dx;
+            viewy += upper_dy;
+        }
         window = p;
         window_exit = exit;
         first_drawseg = ds_p;

@@ -110,6 +110,7 @@ sector_t *R_PointInSector(fixed_t x, fixed_t y);
 // REFRESH - the actual rendering functions.
 //
 
+void R_SetUpper(const line_t* below, const line_t* above);
 void R_RenderPlayerView(player_t *player);   // Called by G_Drawer.
 void R_Init(void);                           // Called by startup code.
 void R_SetupFrame (player_t *player);

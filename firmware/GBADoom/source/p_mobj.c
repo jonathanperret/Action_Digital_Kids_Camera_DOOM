@@ -154,7 +154,7 @@ void P_XYMovement (mobj_t* mo)
                     {
                         const sector_t* ceilingBackSector = LN_BACKSECTOR(_g->ceilingline);
 
-                        if(ceilingBackSector && ceilingBackSector->ceilingpic == _g->skyflatnum)
+                        if(ceilingBackSector && IS_SKY(ceilingBackSector->ceilingpic))
                         {
                             if (mo->z > ceilingBackSector->ceilingheight)
                             {

@@ -306,7 +306,7 @@ def main():
         hf, hc = number(here, 'heightfloor'), number(here, 'heightceiling')
         size = {}
         if there is None:
-            size['mid'] = hc - hf
+            size['mid'] = 0 if l.get('special') == '9' else hc - hf
         else:
             of, oc = number(there, 'heightfloor'), number(there, 'heightceiling')
             sky = here['textureceiling'].upper() == there['textureceiling'].upper() == 'F_SKY1'
@@ -320,6 +320,14 @@ def main():
                 name = '-' if clear else name
             names[part] = name.upper() or '-'
             offsets[part] = tuple(round(number(block, f'offset{c}') + number(block, f'offset{c}_{part}')) for c in 'xy')
+            if names[part] == '-' and part != 'mid' and there and size.get(part, 0) > 0:
+                # A step without a wall: a slope that is not here, or zdoom's own filling. The engine would draw nothing, so the plane's picture goes there.
+                filling = there['texturefloor' if part == 'bottom' else 'textureceiling'].upper()
+                if filling != 'F_SKY1':
+                    names[part] = filling
+                    report['steps without a wall, given the plane\'s picture'] += 1
+            if l.get('special') == '9' and there is None:
+                names[part] = '-'
             if names[part] == '-':
                 size[part] = 0
             elif size.get(part, 0) <= 0 and not number(here, 'id') and not (there and number(there, 'id')):
@@ -352,6 +360,14 @@ def main():
         else:
             report['portals that are not a pair of lines left out'] += n
     report['portals'] = len(portal)
+    upper, opened = {}, set()       # Sector_SetPortal(tag, 0, 1): ceilings open to what is above them, a part of the map that is elsewhere
+    for l in L:
+        if l.get('special') == '57' and l.get('arg1', '0') == '0' and l.get('arg2', '0') == '1':
+            upper.setdefault(l['arg0'], {})[l.get('arg3', '0')] = l
+    upper = {k: v for k, v in upper.items() if len(v) == 2}
+    if len(upper) > 1:
+        sys.exit('more than one upper part')
+    opened = set(upper)
     kept = []
     for l, p, q in lines:
         two = 'sideback' in l
@@ -369,6 +385,10 @@ def main():
             special = 52
         elif kind == 156 and tuple(sorted((l.get('id'), l.get('arg0')))) in portal:     # Line_SetPortal, of two lines that show each other
             special, tag = 244, portal[tuple(sorted((l.get('id'), l.get('arg0'))))]
+        elif kind == 57 and l.get('arg0') in opened and any(l is m for m in upper[l['arg0']].values()):     # GBADoom of this fork: 300 here, 301 up there
+            special = 300 + arg[3]
+        elif kind == 9 and not two:
+            special = 302
         elif kind == 215:   # Teleport_Line(own number, the other's, reversed): Boom's silent one
             special, tag = 263 if arg[2] else 244, pair[frozenset((l.get('id'), l.get('arg1')))]
         elif kind:
@@ -387,6 +407,10 @@ def main():
                 report['planes that were scaled'] += 1
             if number(s, 'light' + plane):
                 report['planes with their own light'] += 1
+        if opened & {s.get('id'), *s.get('moreids', '').strip('"').split()}:
+            names[1] = b'F_UPPER'
+            flats['F_UPPER'] = bytes(4096)      # never drawn: the engine knows it by its name
+            report['ceilings open to what is above'] += 1
         sectors.append(struct.pack('<hh8s8shHH', int(number(s, 'heightfloor')), int(number(s, 'heightceiling')), *names,
                                min(255, int(number(s, 'lightlevel', 160))), 0, int(number(s, 'id'))))
     kept, sectors = simpler(kept, sectors)

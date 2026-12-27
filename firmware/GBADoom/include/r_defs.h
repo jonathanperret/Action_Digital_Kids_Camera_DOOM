@@ -79,6 +79,11 @@
 // Note: transformed values not buffered locally,
 // like some DOOM-alikes ("wt", "WebView") do.
 //
+/* Changed for the JT5295 port: the flat F_UPPER, for ceilings that show another part of the map above them, over the sky (R_SetUpper). */
+#define UPPERPIC 255
+#define HORIZON_LINE 302   /* the special of a line where floor and ceiling run on to the horizon (zdoom: Line_Horizon) */
+#define IS_SKY(pic) ((pic) == _g->skyflatnum || (pic) == UPPERPIC)
+
 typedef struct
 {
   fixed_t x, y;
@@ -127,7 +132,7 @@ typedef struct sector_s
   short tag;
 
   unsigned char floorpic;     // < 256 flats, checked in R_InitFlats
-  unsigned char ceilingpic;
+  unsigned char ceilingpic;   // UPPERPIC: open to what is above, R_SetUpper
   unsigned char lightlevel;
 
   unsigned char soundtraversed:2;   // 0 = untraversed, 1,2 = sndlines-1

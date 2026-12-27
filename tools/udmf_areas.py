@@ -4,7 +4,8 @@
     python3 tools/udmf_areas.py big.pk3 house.wad --list
     python3 tools/udmf_areas.py big.pk3 house.wad --areas 6,22 --out part.wad
 
-An area is all that one can reach without a portal, a teleporter or a script. They are numbered from the one with the most lines. The PK3's own pictures come
+An area is all that one can reach without a portal, a teleporter or a script. They are numbered from the one with the most lines. An area that
+shows above the ceilings of one of them (Sector_SetPortal) comes too, put beside them. The PK3's own pictures come
 with the map, at the size at which TEXTURES.txt shows them. (Needs PIL.)
 """
 import argparse
@@ -61,6 +62,30 @@ def main():
     want = {int(n) for n in a.areas.split(',')}
     lines = [l for l in L if area(l) in want]
 
+    # what is above their open ceilings: Sector_SetPortal(tag, 0, 1), on a line there (arg3 0) and on the same line of the upper part (arg3 1)
+    opens = [l for l in L if l.get('special') == '57' and l.get('arg1', '0') == '0' and l.get('arg2', '0') == '1']
+    moved = {}
+    for l in opens:
+        if l.get('arg3', '0') != '0' or area(l) not in want:
+            continue
+        for m in opens:
+            if m.get('arg3', '0') == '1' and m['arg0'] == l['arg0'] and area(m) not in want:
+                above = [k for k in L if area(k) == area(m)]
+                points = {int(k[e]) for k in above for e in ('v1', 'v2')}
+                (x, y), (x1, y1) = place[int(l['v1'])], place[int(m['v1'])]
+                top = max(place[int(k[e])][1] for k in lines for e in ('v1', 'v2'))
+                up_by = -(-(top + 64 - min(place[n][1] for n in points) + y1 - y) // 64) * 64
+                for n in points:
+                    moved[n] = place[n][0] + x - x1, place[n][1] + y - y1 + up_by
+                print(f'above the ceilings with number {l["arg0"]}: area {area(m)}, {len(above)} lines, {up_by:.0f} units further')
+                extra = above
+                break
+        else:
+            continue
+        break
+    else:
+        extra = []
+
     def inside(x, y):
         """Whether a point is in one of the areas: the side of the nearest line to its east."""
         best = None
@@ -72,6 +97,7 @@ def main():
                     best = at, ('sidefront' if by < ay else 'sideback') in l
         return bool(best and best[1])
     things = [t for t in T if inside(float(t['x']), float(t['y']))]
+    lines += extra
 
     out, numbers = [], {k: {} for k in ('vertex', 'sidedef', 'sector')}
     new = lambda kind, n: str(numbers[kind].setdefault(int(n), len(numbers[kind])))
@@ -92,7 +118,7 @@ def main():
     for s in sides:
         write('sidedef', s)
     for n in numbers['vertex']:
-        write('vertex', V[n])
+        write('vertex', dict(x=moved[n][0], y=moved[n][1]) if n in moved else V[n])
     for n in numbers['sector']:
         write('sector', C[n])
     for t in things:

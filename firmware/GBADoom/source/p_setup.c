@@ -99,7 +99,7 @@ static void P_LoadSectors (int lump)
         ss->floorheight = SHORT(ms->floorheight)<<FRACBITS;
         ss->ceilingheight = SHORT(ms->ceilingheight)<<FRACBITS;
         ss->floorpic = R_FlatNumForName(ms->floorpic);
-        ss->ceilingpic = R_FlatNumForName(ms->ceilingpic);
+        ss->ceilingpic = strncmp(ms->ceilingpic, "F_UPPER", 8) ? R_FlatNumForName(ms->ceilingpic) : UPPERPIC;
 
         ss->lightlevel = SHORT(ms->lightlevel);
         ss->special = SHORT(ms->special);
@@ -396,6 +396,17 @@ void P_SetupLevel(int episode, int map)
     P_LoadSegs(lumpnum + ML_SEGS);
 
     P_LoadSectorLines(lumpnum + ML_SECLINES);
+
+    /* Changed for the JT5295 port: what is above the ceilings F_UPPER is the part of the map around line 301, which belongs there over line 300. */
+    {
+        const line_t *below = NULL, *above = NULL;
+        for (i = 0; i < _g->numlines; i++)
+        {
+            if (_g->lines[i].const_special == 300) below = &_g->lines[i];
+            if (_g->lines[i].const_special == 301) above = &_g->lines[i];
+        }
+        R_SetUpper(below, above);
+    }
 
     P_LoadReject(lumpnum);
 

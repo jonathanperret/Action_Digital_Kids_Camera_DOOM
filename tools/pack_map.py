@@ -94,7 +94,7 @@ def pack_all(a, lumps, raw, base, engine, too_many):
         if i is not None and s0 < i < s1:
             kind, keep = 'sprites', name[:4] in sprites
         elif i is not None and f0 < i < f1:
-            kind, group, keep = 'flats', 1, name != 'FLOOR4_8'      # behind the text after the last map
+            kind, group, keep = 'flats', 1, name not in ('FLOOR4_8', 'F_UPPER')      # behind the text after the last map
         elif name in MAP:
             kind, group = 'map ' + name, 1
         elif name in ('TEXCOLS', 'COLPOOL'):
