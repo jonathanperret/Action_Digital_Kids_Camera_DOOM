@@ -23,29 +23,32 @@ DOT = struct.pack('<4hI6B', 1, 1, 0, 0, 12, 0, 1, 0, 0, 0, 255) + b'\0\0'       
 MAP = ('E1M1', 'THINGS', 'LINEDEFS', 'SIDEDEFS', 'SEGS', 'SSECTORS', 'NODES', 'SECTORS', 'REJECT', 'BLOCKMAP', 'SECLINES')
 
 
-def fewer_columns(cols, pool, texture1, palette, target, wanted):
-    """The same walls with `target` columns: again and again the two most similar become the one that more of the walls' columns use."""
+def fewer_columns(cols, pool, texture1, palette, wanted, target=0, limit=1e9, fixed=()):
+    """The same walls with fewer columns: again and again the two most similar of these textures become the one that more of the walls' columns use,
+    until `target` are left or the next two differ by more than `limit` (root mean square). The columns of the `fixed` textures stay as they are.
+    Returns TEXCOLS, the columns of `pool` still used, and how much the last two differed."""
     import numpy as np
-    count = len(pool) // pack.COLUMN
     textures = struct.unpack_from('<I', cols)[0]
-    at = struct.unpack_from(f'<{textures}I', cols, 4)
+    at, info = struct.unpack_from(f'<{textures}I', cols, 4), struct.unpack_from(f'<{textures}I', texture1, 4)
     ids = np.frombuffer(cols, '<u2').copy()
-    places = []         # those of the columns' numbers in TEXCOLS; after them a texture with holes has the numbers of its runs
-    for n, (a, t) in enumerate(zip(at, struct.unpack_from(f'<{textures}I', texture1, 4))):
-        places += () if n not in wanted else range(a // 2, a // 2 + struct.unpack_from('<h', texture1, t + 12)[0])
-    places = np.array(places)
-    uses = np.bincount(ids[places], minlength=count)
-    colour = np.frombuffer(palette[:768], 'u1').reshape(256, 3).astype('f4')[np.frombuffer(pool, 'u1')].reshape(count, -1)
+    # where the numbers of a texture's columns are in TEXCOLS; after them a texture with holes has the numbers of its runs
+    places = lambda some: np.array([p for n in sorted(some) for p in range(at[n] // 2, at[n] // 2 + struct.unpack_from('<h', texture1, info[n] + 12)[0])], int)
+    here = places(wanted)
+    columns, which = np.unique(ids[here], return_inverse=True)
+    count = len(columns)
+    uses = np.bincount(which, minlength=count)
+    pixels = np.frombuffer(pool, 'u1').reshape(-1, pack.COLUMN)
+    colour = np.frombuffer(palette[:768], 'u1').reshape(256, 3).astype('f4')[pixels[columns]].reshape(count, -1)
     square = (colour ** 2).sum(1)
     apart = square[:, None] + square - 2 * colour @ colour.T
     first, second = np.triu_indices(count, 1)
     apart = apart[first, second]
     near = np.argpartition(apart, min(len(apart) - 1, 4000000))[:4000000]
     near = near[np.argsort(apart[near])]
-    into, taken, left = np.arange(count), np.zeros(count, bool), count
-    worst = 0
+    into, taken, left = np.arange(count), np.isin(columns, ids[places(fixed)]), count
+    worst, limit = 0, limit ** 2 * pack.COLUMN * 3
     for k in near:
-        if left <= target:
+        if left <= target or apart[k] > limit:
             break
         a, b = first[k], second[k]
         if into[a] != a or into[b] != b or taken[a] and taken[b]:
@@ -53,12 +56,8 @@ def fewer_columns(cols, pool, texture1, palette, target, wanted):
         if taken[a] or not taken[b] and uses[a] > uses[b]:
             a, b = b, a
         into[a], taken[b], left, worst = b, True, left - 1, apart[k]
-    keep = np.flatnonzero(into == np.arange(count))
-    number = np.zeros(count, 'u2')
-    number[keep] = np.arange(len(keep))
-    ids[places] = number[into[ids[places]]]
-    print(f'{len(keep)} wall columns of {count} kept; the last two that became one differ by {(worst / pack.COLUMN / 3) ** .5:.0f} of 255 (root mean square)')
-    return ids.tobytes(), b''.join(pool[pack.COLUMN * k:pack.COLUMN * (k + 1)] for k in keep)
+    ids[here] = columns[into[which]]
+    return ids.tobytes(), left, (max(worst, 0) / pack.COLUMN / 3) ** .5 if left <= target or not target else 1e9
 
 
 def texture_names(b):
@@ -115,18 +114,47 @@ def pack_all(a, lumps, raw, base, engine):
             kind, mask, b = 'title and intermission', every if name == 'TITLEPIC' else 0, DOT if a.bare else base.get(name, b)
         if kind != 'sprites' or mask:           # the engine does without: a sprite with no frames is not drawn
             out.append((name, b, kind, mask))
-    out += [(n, base[n], 'tables, menus, status bar', every) for n in pack.STATUS_BAR]
+    out += [(n, dict(raw).get(n, base[n]), 'tables, menus, status bar', every) for n in pack.STATUS_BAR]
 
     directory = 16 * (len(out) + 2 * len(maps))
     aligned = lambda parts: sum(-(-len(b) // 4) * 4 for b in parts)
     whole = lambda n: -(-n // pack.SECTOR) * pack.SECTOR
     masks = sorted({m for _, b, _, m in out if m and b})
     use = lambda k, extra=0: sum(whole(aligned([b for _, b, _, m in out if m == n]) + (extra if n == 1 << k else 0)) for n in {*masks, 1 << k} if n >> k & 1)
+    def fitted(converted, fixed=()):
+        """The walls of each map, with fewer columns if there is no room for all, and how much the last two that became one differ."""
+        walls, worst = {}, 0
+        for k in maps:
+            cols, pool = pack.own_columns(converted, textures[k])
+            over = use(k, len(cols) + 4 + len(pool)) + directory + 2 * pack.SECTOR - a.room
+            if over > 0:
+                target = (len(pool) - over - pack.SECTOR) // pack.COLUMN
+                ids, left, apart = fewer_columns(cols, pool, d['TEXTURE1'], base['PLAYPAL'], textures[k], target, fixed=set(fixed) & textures[k])
+                print(f'{pack.MAPS[k]}: {left} wall columns of {len(pool) // pack.COLUMN} kept; the last two that became one differ by {apart:.0f} of 255 (root mean square)')
+                cols, pool = pack.own_columns({'TEXCOLS': ids, 'COLPOOL': pool, 'TEXTURE1': d['TEXTURE1']}, textures[k])
+                worst = max(worst, apart)
+                tight.add(k)
+            walls[k] = cols, pool
+        return walls, worst
+
+    tight = set()
+    walls, worst = fitted(d)
+    if len(tight) > 1:          # the walls that they share get fewer columns once, the same in all maps: one goes from map to map without seeing it
+        shared = set.intersection(*(textures[k] for k in tight))
+        low, high, walls, best = 0, 40, None, 1e9
+        for _ in range(6):
+            limit = (low + high) / 2
+            ids, left, _ = fewer_columns(d['TEXCOLS'], d['COLPOOL'], d['TEXTURE1'], base['PLAYPAL'], shared, limit=limit)
+            these, worst = fitted({**d, 'TEXCOLS': ids}, shared)
+            print(f'  with {left} columns for the {len(shared)} walls they share, which differ by up to {limit:.1f}')
+            if max(limit, worst) < best:
+                walls, best = these, max(limit, worst)
+            low, high = (limit, high) if worst > limit else (low, limit)
+        if not walls:
+            raise SystemExit('no room for the walls')
+        print(f'the same walls in all maps: columns that became one differ by up to {best:.1f} of 255 (root mean square)')
     for k in maps:
-        cols, pool = pack.own_columns(d, textures[k])
-        over = use(k, len(cols) + 4 + len(pool)) + directory + 2 * pack.SECTOR - a.room
-        if over > 0:
-            cols, pool = fewer_columns(cols, pool, d['TEXTURE1'], base['PLAYPAL'], (len(pool) - over - pack.SECTOR) // pack.COLUMN, textures[k])
+        cols, pool = walls[k]
         out += [('COLS' + pack.MAPS[k], cols, 'walls', 1 << k), ('POOL' + pack.MAPS[k], pool, 'walls', 1 << k)]
 
     # ---- the file: what all maps need is the first group, loaded once

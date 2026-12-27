@@ -217,14 +217,17 @@ def main():
         ap.add_argument('--' + name, required=True)
     ap.add_argument('--art', action='append', default=[], help='a WAD with more walls and flats; may be given again')
     ap.add_argument('--thing', action='append', default=[], help='FROM=SPRITE:TO:OWN: things of type FROM become TO, whose sprite SPRITE gets the picture OWN. FROM=TO: they only become TO')
-    ap.add_argument('--things-from', help='a WAD whose sprites and sounds replace those of the base: doom2.wad, when the base is the shareware one')
+    ap.add_argument('--game', help='the WAD of the game that the map is for (doom2.wad): walls, flats, sky, sprites, sounds, menus and status bar are its; the base, which has '
+                    'the names of the maps, gives only what this one lacks')
     ap.add_argument('--clear', type=float, default=0.5, help='two-sided middles with a lower alpha are left out, the others are opaque')
     ap.add_argument('--shortest', type=float, default=0, help='join the ends of lines shorter than this')
     a = ap.parse_args()
 
     own, base = [read_wad(m) for m in a.map], read_wad(a.base)
     palette = dict(base)['PLAYPAL'][:768]
-    arts = [Art(w, palette) for w in (*own, base, *map(read_wad, a.art))]
+    game = read_wad(a.game) if a.game else []
+    of_base = Art(base, palette)
+    arts = [*(Art(w, palette) for w in own), *([Art(game, palette)] if game else []), of_base, *(Art(read_wad(w), palette) for w in a.art)]
 
     # ---- pictures, made when first asked for
     walls, flats, missing, cache = {}, {}, [], {}
@@ -481,12 +484,20 @@ def main():
         sprite, to, picture = new.split(':')
         change[int(old)] = int(to)
         sprites += [(sprite + n[4:], b) for n, b in own[0] if n[:4] == picture]
-    if a.things_from:
-        full = read_wad(a.things_from)
-        s0, s1 = (next(i for i, (n, _) in enumerate(full) if n == m) for m in ('S_START', 'S_END'))
-        full_sounds = {n: b for n, b in full if n[:2] in ('DS', 'DP')}
+    if a.game:      # its sprites, sounds, menus and status bar in place of the base's
+        lumps = dict(game)
+        w, h = struct.unpack_from('<hh', lumps['STBAR'])
+        if w > 320:             # the newer releases have one for wide screens
+            bar, middle = Picture(w, h), Picture(320, h)
+            draw_patch(bar, lumps['STBAR'], 0, 0)
+            middle.px = [bar.px[y * w + x + (w - 320) // 2] for y in range(h) for x in range(320)]
+            lumps['STBAR'] = middle.patch()
+        s0, s1 = (next(i for i, (n, _) in enumerate(game) if n == m) for m in ('S_START', 'S_END'))
         i0, i1 = (next(i for i, (n, _) in enumerate(base) if n == m) for m in ('S_START', 'S_END'))
-        base = [(n, full_sounds.pop(n, b)) for n, b in base[:i0]] + [*full_sounds.items()] + full[s0:s1] + base[i1:]
+        kept = lambda n: n in MAPLUMPS or n in ('TEXTURE1', 'PNAMES') or n[:2] == 'D_'
+        front = [(n, b if kept(n) else lumps.get(n, b)) for n, b in base[:i0]]
+        there = {n for n, _ in base}
+        base = front + [(n, b) for n, b in game if n[:2] in ('DS', 'DP') and n not in there] + game[s0:s1] + base[i1:]
     levels = [level(parse(dict(o)['TEXTMAP'].decode('latin1'))) for o in own]
 
     # ---- the WAD: the base without its maps, with these pictures
@@ -502,6 +513,11 @@ def main():
         entries.append(struct.pack('<8sihhihhhhhh', name.encode(), 0, p.w, p.h, 0, 1, 0, 0, len(patches), 1, 0))
         patches.append(('P' + name).encode().ljust(8, b'\0'))
         new_patches.append(('P' + name, p.patch()))
+    if game:                    # the engine asks for the sky by its name
+        n, p = next(i for i, e in enumerate(entries) if e[:8].rstrip(b'\0') == b'SKY1'), find('SKY1')[0]
+        entries[n] = struct.pack('<8sihhihhhhhh', b'SKY1', 0, p.w, p.h, 0, 1, 0, 0, len(patches), 1, 0)
+        patches.append(b'PSKY1\0\0\0')
+        new_patches.append(('PSKY1', p.patch()))
     at, offsets = 4 + 4 * len(entries), []
     for e in entries:
         offsets.append(at)
@@ -512,7 +528,7 @@ def main():
     for group in FLAT_GROUPS:       # a whole animation, in order
         if any(n in group for n, _ in new_flats):
             new_flats = [f for f in new_flats if f[0] not in group] + [(n, next(x.flats[n] for x in arts if n in x.flats)) for n in group]
-    replaced = {n for n, _ in new_flats if n not in arts[len(own)].flats}
+    replaced = {n for n, b_ in new_flats if of_base.flats.get(n) != b_}
     for name, data in base:
         if re.fullmatch(r'E\dM\d', name):
             if name[:3] == 'E1M' and int(name[3]) <= len(levels):
@@ -528,6 +544,8 @@ def main():
             out += sprites
         if name == 'F1_END':
             out += [f for f in new_flats if f[0] in replaced]
+        if name in of_base.flats and name in replaced:
+            continue
         out.append((name, b[name] if name in ('TEXTURE1', 'PNAMES') else data))
     write_wad(a.out, out)
 
