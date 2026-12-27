@@ -31,7 +31,9 @@ void _exit(int code)
 
 int main(void)
 {
+    const int faster = platform_faster();       /* the library sets the clock back on every way out */
     platform_start();
+    if (!faster) printf("the CPU stays at 144 MHz\n");
     printf("DOOM for the %s, build %s\n", BOARD_NAME, platform_build_id());
     plat_display_clear();
     plat_input_init();

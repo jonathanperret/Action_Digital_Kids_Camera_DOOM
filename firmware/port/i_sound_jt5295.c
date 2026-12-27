@@ -119,8 +119,10 @@ int I_SoundIsPlaying(int channel)
     return channel >= 0 && channel < NUM_CHANNELS && chans[channel].active;
 }
 
+unsigned plat_audio_blocks;
 static void mix_block(int16_t *dst)
 {
+    plat_audio_blocks++;
     int any = mus_playing();
     for (unsigned ch = 0; ch < NUM_CHANNELS; ch++) any |= chans[ch].active;
     if (!any) { memset(dst, 0, MIX_BLOCK * sizeof(int16_t)); return; }

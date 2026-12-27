@@ -88,6 +88,13 @@ int plat_bench(void)
     if (_g->gamestate == GS_DEMOSCREEN && !asked) { asked = 1; G_DeferedInitNew(sk_hard, 1, 1); }
     if (_g->gamestate != GS_LEVEL || _g->leveltime < 40 || done) return done;
     done = 1;
+    {   /* the speaker's rate: 1024 samples a block */
+        extern unsigned plat_audio_blocks;
+        const unsigned b0 = plat_audio_blocks;
+        const uint32_t t0 = platform_ticks();
+        while (platform_ticks() - t0 < 3u * 32768u) plat_poll();
+        printf("BENCH speaker: %u blocks in 3 s\n", plat_audio_blocks - b0);
+    }
     printf("BENCH zone: %u bytes free\n", zone_free());
     mobj_t *mo = _g->player.mo;
 #ifdef BENCH_SCAN
@@ -128,10 +135,6 @@ int plat_bench(void)
     }
     const unsigned n = sizeof spots / sizeof *spots;
     printf("BENCH mean of %u: view %u us, whole picture %u us\nBENCH end\n", n, us(views) / n, us(frames) / n);
-#ifdef BENCH_CLOCKS
-    extern void plat_clocks(void);
-    plat_clocks();
-#endif
     return 1;
 }
 #endif
