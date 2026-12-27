@@ -15,8 +15,9 @@
 > `make check` runs the loader of `doom1.wad` on the computer, damaged files included, under the address sanitizer;
 > [tools/view_tables.py](tools/view_tables.py) makes the renderer's tables for the size of the view.
 >
-> The two cameras below, which need the C SDK, are on the other branches; the rest of this page, `docs/`, and the
-> scripts of `tools/` that launch, install or talk to those builds (all but `view_tables.py`, `music/` and
+> The two cameras below, which need the C SDK, are on the other branches, with the scripts that launch and install their builds
+> ([`main`](https://github.com/jonathanperret/Action_Digital_Kids_Camera_DOOM/blob/main/README.md)); the rest of this page, `docs/`, and the
+> scripts of `tools/` that talk to those builds (all but `view_tables.py`, `music/` and
 > `tests/`) are about them. `tools/camtest.py` of vision-print-cam presses the keys and takes pictures of the screen here.
 >
 > **Portals.** A line of type 244 (Boom's silent line teleporter) shows what is behind the other line of its tag, and one walks through without noticing. In a view, up to three
@@ -208,63 +209,11 @@ The WAD is built from the reference port's processed E1M1 WAD with `tools/wad_tr
 
 ---
 
-## Flashing 
+## Flashing
 
-> [!NOTE]
-> The quick flash guide assumes the Vision camera,
-> dissassembly is required for the Silvergear camera to force it into BootROM mode; in the stock firmware the camera will not accept entering into MSC mode 
-> for the BootROM entrypoint as it will shut off immediately and refuse to power on when USB power is present.
-> See [FLASHING.md](docs/FLASHING.md) for more details. 
-
-### 1. Plug the camera into a computer
-
-Any USB data cable. Plugging in a powered-on camera puts the stock firmware into mass-storage mode, which accepts the vendor
-commands that enter the BootROM loader.
-
-<img src="images/action-camera-msc-mode.jpg" width="330" alt="The camera in USB mode, waiting for commands">
-
-### 2. Run it from RAM (nothing is written to flash)
-
-```sh
-tools/launch.sh --reclaim-jpeg-ram     # Vision from stock firmware; launches firmware/build/doom.manifest.json
-tools/load_wad.py wad/doom1_e1m1.wad   # development shortcut: send the WAD over USB instead of using an SD card
-```
-
-`--reclaim-jpeg-ram` is needed when the camera still runs its stock firmware: the engine goes where the stock firmware keeps data, and
-the launcher refuses to overwrite it unless you ask (it saves that RAM to a `jpeg-ram-before-*.bin` file first). It is not needed when the
-camera already runs an SDK image.
-
-For the **Silvergear**, build it with `make BOARD=silvergear-3222882` and launch it with `BOARD=silvergear-3222882 tools/launch.sh` (see
-[docs/FLASHING.md](docs/FLASHING.md) for getting it into the loader). With **more than one camera** plugged in the script does not guess:
-name the USB port, `USB_PORT=5-1 BOARD=silvergear-3222882 tools/launch.sh` (`lsusb -t` shows it). The other tools take `--port` and,
-for the ones that read the build's ELF, `--board silvergear-3222882`.
-
-Power-cycle the camera to get the old firmware back. For the SD card, copy `wad/doom1_e1m1.wad` to the **root of the card as
-`DOOM.WAD`** (FAT or exFAT).
-
-### 3. Make it permanent (optional)
-
-```sh
-python3 tools/spi_pack.py --original dumps/flash.bin --manifest firmware/build/doom.manifest.json \
-        --wad wad/doom1_e1m1.wad --output build-spi/doom.spi.bin
-tools/install.sh build-spi/doom.spi.bin
-```
-
-`install.sh` launches the flash driver over USB, **reads the whole chip into a backup first**, and only writes after you type
-`install`. **Read [docs/FLASHING.md](docs/FLASHING.md) before you do this**, especially the part about getting back.
-
-> [!NOTE]
-> The Vision image (new SDK, TinyUSB) was installed and cold-booted on one Vision on 2026-11-11 (WAD from the SD card) and the camera was then put
-> back to its original firmware with `debug flash install dumps/flash.bin`. It is the SDK's first TinyUSB cold boot on a Vision, so take the backup
-> (`install.sh` does) and keep the BootROM method in mind.
-
-For the **Silvergear** use its own script (it reads the whole 4 MiB chip twice, packs the image on top of that read, shows the hashes and
-asks before it writes). The camera has to be running an SDK image on USB (a DOOM launched with `tools/launch.sh` is one):
-
-```sh
-make -C firmware BOARD=silvergear-3222882
-USB_PORT=5-1 tools/install_silvergear.sh
-```
+The builds of the two cameras, and the scripts that run them from RAM or install them in the flash, are on the branch `main`: see
+[its README](https://github.com/jonathanperret/Action_Digital_Kids_Camera_DOOM/blob/main/README.md#flashing) and [its docs/FLASHING.md](https://github.com/jonathanperret/Action_Digital_Kids_Camera_DOOM/blob/main/docs/FLASHING.md). Putting a saved flash back, and a camera that does not
+start, are in [docs/FLASHING.md](docs/FLASHING.md) here too.
 
 ---
 
@@ -279,8 +228,8 @@ firmware/          the DOOM firmware, standalone build
   GBADoom/         vendored engine + engine-patches.diff
   linker/          the memory map
 toolchain/         build script + patches for the OpenRISC GCC / binutils / picolibc
-tools/             launch / install / rescue scripts, the vendored apxtool host library (python/, see python/VENDORED.md) and the SPI flasher payload (flasher/),
-                   WAD trimmer, screenshot and key-injection helpers
+tools/             rescue script, the vendored apxtool host library (python/, see python/VENDORED.md) and the SPI flasher payload (flasher/),
+                   tables of the renderer, music, tests
 wad/               trimmed shareware WAD
 dumps/             stock firmware and BootROM
 docs/              hardware notes, SoC identification, flashing, toolchain and porting guides

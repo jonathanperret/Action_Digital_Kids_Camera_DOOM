@@ -2,7 +2,7 @@
 # appotech-sdk/boot, see ../python/VENDORED.md). One position-independent image: it is linked at the SRAM base and again at
 # the DDR base, and the build fails unless the two binaries are byte-identical, which is the proof it can be uploaded to either pool.
 #
-#   make                       build/flasher.bin   (what tools/rescue.sh, tools/install.sh and `apxtool flash` use)
+#   make                       build/flasher.bin   (what tools/rescue.sh and `apxtool flash` use)
 #   make silvergear-restore    build/silvergear-restore.bin / silvergear-full-restore.bin (Silvergear stock restore, see docs/FLASHING.md)
 ROOT   := $(abspath ../..)
 PREFIX ?= $(firstword $(wildcard $(ROOT)/toolchain/install $(ROOT)/../appotech-sdk/toolchain/install))

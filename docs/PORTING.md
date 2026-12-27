@@ -39,13 +39,13 @@ functions in `firmware/port/`:
 * **The Silvergear has no room for an overlay.** The overlay table sector (`0x1fc000`) holds stock data on its flash, and `apx_spi_overlay_load()` returns
   an error on it, which `main` treats as fatal. So the Silvergear build is `LAYOUT=flat` (engine as loaded code in the extra bank, zeroed state in the
   codec bank, no overlay call) and `BOARD_WAD_FLASH_LIMIT` replaces the overlay table as the end of the free flash.
-* **The SDK packer pins the stock bootstrap, but an SDK image already on the chip patches three fields of it.** `spi_pack.py --stock-prefix` puts the
+* **The SDK packer pins the stock bootstrap, but an SDK image already on the chip patches three fields of it.** [`spi_pack.py`](https://github.com/jonathanperret/Action_Digital_Kids_Camera_DOOM/blob/main/tools/spi_pack.py) `--stock-prefix` (on the branch `main`) puts the
   stock prefix back after checking that only those fields differ, so the base can still be a fresh read of the chip (everything else stays untouched).
 * **A file-backed segment in the extra bank costs the packed SPI image the zero gap below it** (about 0.5 MiB). That is why the Vision's
   peripheral and USB code stays in the runtime window (`EXTRA_CODE=0`, about 4 KiB to spare of the 128 KiB).
 * **A progress bar can ruin a print.** The thermal driver steps the paper once per half-row; anything that delays its next poll leaves a stripe.
   Redrawing the screen every 250 ms stalled it for up to 36 ms (62 times in one print). The status box is drawn once, before the head starts.
-* **Two cameras on one USB bus: never let a script guess.** `launch.sh` would take the first 1908 device. It refuses now unless `USB_PORT` names one.
+* **Two cameras on one USB bus: never let a script guess.** [`launch.sh`](https://github.com/jonathanperret/Action_Digital_Kids_Camera_DOOM/blob/main/tools/launch.sh) (on the branch `main`) would take the first 1908 device. It refuses now unless `USB_PORT` names one.
 * **Never `wfi`, never spin without polling USB.** `I_Error` shows the message on screen and keeps calling the SDK's poll so the
   camera can still be reached over USB.
 * **Check what the SD status bits mean on a second card.** The stock check looked like protocol; it was noise.
@@ -60,7 +60,7 @@ functions in `firmware/port/`:
 * **Give a cold boot a voice.** `main()` prints a flushed trail on UART0 TX (PA7, 115200 8N1, the pin the vendor bootstrap prints on):
   `DOOM: main`, `usb up`, `overlay in place`, `engine state cleared`, `display ready`, `WAD loaded`. The last line printed is the last
   step reached. No line at all means the hang is before `main`: read the SDK's SRAM boot marks (`tools/rescue.sh marks`).
-* **Test cold.** A USB launch hides everything the stock firmware initialised for you. The SDK's cold-boot requirements are in
+* **Test cold.** A USB launch hides everything the stock firmware initialised for you. The SDK's cold-boot requirements are at the end of
   `docs/FLASHING.md`.
 
 ## Using more of DOOM
@@ -89,7 +89,7 @@ printer; belongs to the SDK), `firmware/boards/<board>/doom_board.h` (what the p
 3. Write `firmware/port/input_<tag>.c` (`plat_input_init` and `I_ProcessKeyEvents`, building a key mask for `plat_post_keys`), and add the board to `BOARDS`
    and `BOARD_TAG` in `firmware/Makefile`.
 4. Decide where the SDK's code goes (`EXTRA_CODE`): the runtime window if it fits (smaller SPI image), the extra bank if it does not.
-5. Build, RAM launch with `tools/launch.sh`, then check the polling rate (`debug gpio info`), the frame rate (the `stats:` log line) and the sound before anything else.
+5. Build, RAM launch with [`tools/launch.sh`](https://github.com/jonathanperret/Action_Digital_Kids_Camera_DOOM/blob/main/tools/launch.sh) of the branch `main`, then check the polling rate (`debug gpio info`), the frame rate (the `stats:` log line) and the sound before anything else.
 
 The SDK and the BootROM protocol are the same for the other AppoTech/Buildwin kids' cameras that use the JT5295; their panel controllers and button
 ladders differ.

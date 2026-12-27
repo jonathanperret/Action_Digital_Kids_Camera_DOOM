@@ -31,12 +31,11 @@ pic_num=0`); a manual reset then brought it up normally into mass-storage mode, 
 on its first start, flashed and rebooted the same way. That is one observation each, so the cause is not proven, but erased flash is the
 safer padding: the stock firmware may treat a non-erased area as something to clean up.
 
-If your camera behaves oddly with this image, reset it once more. **Make your own dump before you flash anything**: `tools/install.sh`
-does it automatically (`backups/`), and the "Going back" commands in [docs/FLASHING.md](../docs/FLASHING.md#4-going-back) restore it.
+If your camera behaves oddly with this image, reset it once more. **Make your own dump before you flash anything** ([`tools/install.sh`](https://github.com/jonathanperret/Action_Digital_Kids_Camera_DOOM/blob/main/tools/install.sh)
+of the branch `main` does it automatically), and the "Going back" commands in [docs/FLASHING.md](../docs/FLASHING.md#going-back) restore it.
 Your camera's flash holds its own settings and photos, which this image does not reproduce.
 
 ## A note on redistribution
 
 The flash dump contains the vendor's application and resources, none of which are ours to license. It is included because without it
-the reverse engineering cannot be checked or carried on. If that is a problem, delete this folder - nothing in the build depends on it
-except the default `--original` argument of `tools/spi_pack.py`, for which any stock dump of the same board works.
+the reverse engineering cannot be checked or carried on. If that is a problem, delete this folder - nothing in the build depends on it.
