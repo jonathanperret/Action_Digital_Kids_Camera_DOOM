@@ -58,7 +58,7 @@ static const unsigned char *code;
 
 enum { J_ACTION, J_SPECIAL, J_TEXTURE, J_FLAT, J_SPAWN, J_USED };
 typedef struct { unsigned char kind, special; short arg[6]; } entry_t;
-#define JOURNAL 320
+#define JOURNAL 480
 static entry_t journal[JOURNAL];
 static int written;
 static unsigned int items;                  /* a bit for each thing that a lock can ask for; the first six are Doom's keys */
@@ -154,7 +154,9 @@ static void move(sector_t *s, int what, fixed_t to, int speed)
 /* An action that moves floors, ceilings or light. False if it is another one. */
 static bool planes(int special, const short *a)
 {
+    static const unsigned char known[] = { 20, 21, 22, 23, 35, 36, 37, 40, 41, 47, 66, 67, 113, 193, 194, 198, 238 };
     int found = 0;
+    if (!memchr(known, special, sizeof known)) return false;        /* also when none of its sectors are in this map: it must not go in the journal */
     for (int i = 0; i < _g->numsectors; i++)
     {
         sector_t *s = &_g->sectors[i];
@@ -180,7 +182,6 @@ static bool planes(int special, const short *a)
         case 194: move(s, 1, c + by * 8, 0); break;                     /* Ceiling_RaiseInstant */
         case 198: move(s, 1, c + by * 8, a[1]); break;                  /* Ceiling_RaiseByValueTimes8 */
         case 238: move(s, 0, P_FindLowestCeilingSurrounding(s) < c ? P_FindLowestCeilingSurrounding(s) : c, a[1]); break;    /* Floor_RaiseToLowestCeiling */
-        default: return false;
         }
     }
     if (!again) printf("zdoom: action %d on sectors %d, %d here\n", special, a[0], found);

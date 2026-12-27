@@ -59,8 +59,8 @@ bool G_ThingGone(int map, int thing);
 void G_ThingsStart(void);
 void G_ThingSpawned(int thing);
 
-#define LAST_MAP        14          /* DOOM_ONE_MAP: a map of its own that follows the one in parts, if the file has it (tools/doom_to_udmf.py) */
-#define LAST_MAP_NAME   "E2M5"
+#define LAST_MAP        15          /* DOOM_ONE_MAP: a map of its own that follows the one in parts, if the file has it (tools/doom_to_udmf.py) */
+#define LAST_MAP_NAME   "E2M6"
 
 void G_ExitLevel(void);
 void G_SecretExitLevel(void);

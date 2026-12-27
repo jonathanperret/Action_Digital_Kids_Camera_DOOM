@@ -3,7 +3,7 @@
 
     python3 tools/build_myhouse.py myhouse.pk3 doom2.wad myhouse.wad --zdbsp ZDBSP --converter GBAWADUTIL [--work DIR]
 
-The house is in thirteen parts, one of them in the camera's memory at a time; DOOM II's MAP02 follows as the fourteenth map, as in the original. PARTS below says what each part has, by
+The house is in fourteen parts, one of them in the camera's memory at a time; DOOM II's MAP02 follows as the fifteenth map, as in the original. PARTS below says what each part has, by
 the numbers that tools/udmf_areas.py --list gives to the areas. zdbsp is github.com/ZDoom/zdbsp, GbaWadUtil the converter of GBADoom, which wad/README.md
 tells how to build. The file has material of DOOM II in it: it is for who has that game, and not to be passed on. (Needs PIL and numpy.)
 """
@@ -18,7 +18,7 @@ TOOLS = Path(__file__).resolve().parent
 PARTS = [
     '--areas 0 --teleports 18:2,5:3',                                       # 1: the first house and its yard
     '--areas 18 --teleports 0:1',                                           # 2: its basement
-    '--stretch=-510,-298,-416,-296.75 --areas 5,29 --stairs 13:4 --teleports 0:1,21:5,6:7',     # 3: the second house, with the exit that needs all the artifacts
+    '--stretch=-510,-298,-416,-296.75 --areas 5,29 --stairs 13:4 --teleports 0:1,21:5,6:7,74:14',     # 3: the second house, with the exit that needs all the artifacts
     '--areas 13 --stairs 5:3 --teleports 30:6',                             # 4: its basement
     '--areas 21 --teleports 5:3',                                           # 5: its attic
     '--areas 8,30 --teleports 13:4',                                        # 6: the daycare
@@ -29,6 +29,7 @@ PARTS = [
     '--areas 19,20 --stairs 9:10 --teleports 27:9,17:13',                   # 11: what is under it, and the walkways
     '--areas 24 --teleports 28:9',                                          # 12: outside the fire house
     '--areas 17 --teleports 20:11',                                         # 13: the pools
+    '--areas 7,86,76,84,61,81,74,83,71,78,77,79,80,82,69,70 --teleports 5:3',    # 14: the Backrooms and the stairwells after them, whose door is the way back to the second house
 ]
 
 

@@ -168,14 +168,27 @@ static uint32_t route_keys(void)
     }
     if (turn_to(mo, tx, ty, &off) > ANG45 / 4) return 0;    /* turns first, so that it stays on its line */
     held = KBIT(KEYD_UP);
-    if (r[0] == 'G' && moved > 3 && left < moved * 10)      /* lets go of the key before a sharp turn: it slides ten times what it does in a tic */
+    if (moved > 3)      /* lets go of the key before a sharp turn: it slides ten times what it does in a tic */
     {
-        const bool more = step + 1 < steps && route[step + 1].what != 'D' && route[step + 1].what != 'T' && route[step + 1].what != 'P';
-        const uint32_t bend = more ? R_PointToAngle2(tx, ty, route[step + 1].b * 65536, route[step + 1].c * 65536) - mo->angle : ANG180;
-        if (bend > ANG45 && bend < 0u - ANG45) return held = 0;
+        const uint32_t way = R_PointToAngle2(0, 0, mo->momx, mo->momy);
+        int32_t ax = tx, ay = ty;
+        int far = left;
+        for (int i = step; far < moved * 10; i++)
+        {
+            const bool more = route[i].what == 'G' && i + 1 < steps && (route[i + 1].what == 'G' || route[i + 1].what == 'X') && route[i + 1].a == r[1];
+            const int32_t bx = more ? route[i + 1].b * 65536 : 0, by = more ? route[i + 1].c * 65536 : 0;
+            const uint32_t bend = more ? R_PointToAngle2(ax, ay, bx, by) - way : route[i].what == 'X' ? 0 : ANG180;
+            if (bend > ANG45 && bend < 0u - ANG45) return held = 0;
+            if (!more) break;
+            far += P_AproxDistance(bx - ax, by - ay) >> 16;
+            ax = bx, ay = by;
+        }
     }
     still = moved < 1 || still > 100 ? still + 1 : 0;
     if (still && still % 12 < 2) held = KBIT(KEYD_A);
+    static int was_left;
+    if (!still && took > 8 && took % 12 < 2 && left + 2 > was_left) held |= KBIT(KEYD_A);       /* slides along something: maybe that opens */
+    was_left = left;
     if (still > 100 && still % 40 >= 20 && moved > 3) still = 0;     /* on its way again */
     if (still > 100) held = still % 40 < 8 ? KBIT(KEYD_DOWN) : still % 40 < 20 ? KBIT(still / 40 % 2 ? KEYD_L : KEYD_R) : held;     /* caught on something: back, then to one side */
     if (still > 320 || took > 1400)

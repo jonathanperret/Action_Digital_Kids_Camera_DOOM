@@ -32,8 +32,7 @@ OPEN = {28152: -24}
 # second floors high above the first, that one walks on: the way round the brutalist house; and in house 2's wing the landing between the door and the stairs, by sector
 RAISED = {'224', '225', '226', '227', '228', '289', '290', '291', '292', '499'}
 RAISED_SECTORS = {13175, 13193, 13237}
-# falls that lead to a part of the map that is not taken: to the start of the walkway one fell from instead
-ELSEWHERE = {'1204': '1197', '1631': '1197'}
+FALL = '1204'           # where falls from the walkways lead
 LEFT_OUT = {'21001', '21002', '21003', '21004'}         # a thousand balls: too many for the memory
 SHOWN = {'Pop': (30, 'COL1'), 'Milkshake': (31, 'COL2'), 'Ring': (32, 'COL3'), 'TunaCan': (33, 'COL4'), 'Frisbee': (37, 'COL6'), 'Ornament': (48, 'ELEC'), 'Bottle': (47, 'SMIT'),
          'Baseball': (43, 'TRE1'), 'Crayons': (54, 'TRE2'), 'RubberDucky': (28, 'POL2'), 'Medication': (24, 'POL5'), 'Controller': (27, 'POL4'), 'Pumpkin': (25, 'POL1'),
@@ -144,6 +143,32 @@ def layers(L, S, C, lines):
             count['deep water'] += 1
     print(f'second floors: {len(ground)} became the ground', dict(count))
     return set(ground)
+
+
+def shafts(L, S, C, T, place, area, want, raised, at_point):
+    """Floors that are open to an area below that does not come along (Sector_SetPortal of type 6), at whose bottom one is taken elsewhere: here that happens on the floor itself."""
+    out = []
+    opens = [l for l in L if l.get('special') == '57' and l.get('arg1') == '6' and l.get('arg2', '0') == '0']
+    for l in opens:
+        below = next((area(m) for m in opens if m['arg0'] == l['arg0'] and m.get('arg3') == '1' and l.get('arg3', '0') == '0' and area(l) in want and area(m) not in want), None)
+        if below is None:
+            continue
+        shaft = [m for m in L if area(m) == below]
+        bottom = next((t for t in T if t['type'] == '9999' and t.get('special') == '71' and t.get('strifeally') != 'true' and at_point(float(t['x']), float(t['y']), shaft) is not None), None)
+        if bottom is None:
+            continue
+        for m in (m for m in L if area(m) == area(l)):
+            for side in ('sidefront', 'sideback'):
+                n = int(S[int(m[side])]['sector']) if side in m else -1
+                if n < 0 or n in raised or l['arg0'] not in (C[n].get('id', '0') + ' ' + C[n].get('moreids', '').strip('"')).split() or any(n == k for k, _ in out):
+                    continue
+                (ax, ay), (bx, by) = place[int(m['v1'])], place[int(m['v2'])]
+                long, way = math.hypot(bx - ax, by - ay), 2 if side == 'sidefront' else -2
+                x, y = (ax + bx) / 2 + (by - ay) / max(long, 1) * way, (ay + by) / 2 - (bx - ax) / max(long, 1) * way
+                if at_point(x, y) == n:
+                    out.append((n, dict(bottom, x=str(x), y=str(y))))
+        print(f'floors open to area {below}, at whose bottom one goes to {bottom["arg0"]}: {len(out)} sectors')
+    return [t for _, t in out]
 
 
 def rising_doors(L, S, C, place, lines):
@@ -429,10 +454,10 @@ def main():
         l.update(new)
         print(f'teleporter to another map: {place[int(l["v1"])]} {place[int(l["v2"])]}, {new}')
 
-    def at_point(x, y):
-        """The sector at a point, if it is in one of the areas: the side of the nearest line to its east."""
+    def at_point(x, y, among=None):
+        """The sector at a point, if it is in one of the areas (or among these lines): the side of the nearest line to its east."""
         best = None
-        for l in lines:
+        for l in among or lines:
             (ax, ay), (bx, by) = place[int(l['v1'])], place[int(l['v2'])]
             if (ay > y) != (by > y):
                 at = ax + (y - ay) / (by - ay) * (bx - ax)
@@ -441,12 +466,12 @@ def main():
         return int(S[int(best[1])]['sector']) if best and best[1] is not None else None
     things = []
     for t in T:
-        sector = at_point(float(t['x']), float(t['y'])) if t['type'] not in LEFT_OUT else None
-        if sector is not None and not (sector in raised and t.get('special') == '71' and t.get('arg0') in ELSEWHERE):     # a fall below what is now the ground
+        here = at_point(float(t['x']), float(t['y'])) if t['type'] not in LEFT_OUT else None
+        if here is None or int(t['type']) in (9998, 9999) and t.get('strifeally') == 'true':       # for monsters only
+            continue
+        if not (here in raised and t.get('special') == '71' and t.get('arg0') == FALL):     # a fall below what is now the ground
             things.append(t)
-    for t in things:
-        if t.get('special') == '71':
-            t['arg0'] = ELSEWHERE.get(t.get('arg0'), t.get('arg0', '0'))
+    things += shafts(L, S, C, T, place, area, want | {int(a.stairs.split(':')[0])} if a.stairs else want, raised, at_point)
     landing = landing or next(((t['x'], t['y']) for t in things if int(t['type']) < 9000), None)       # the engine wants a start, whether or not one starts there
     if landing and not any(t['type'] == '1' for t in things):
         things.append(dict(type='1', x=landing[0], y=landing[1], angle='0', **{k: 'true' for k in ('skill1', 'skill2', 'skill3', 'skill4', 'skill5', 'single')}))

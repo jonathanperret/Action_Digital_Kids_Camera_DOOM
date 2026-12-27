@@ -325,7 +325,8 @@ static bool PIT_CheckThing(mobj_t *thing) // killough 3/26/98: make static
 
     mobj_t* tmthing = _g->tmthing;
 
-    const fixed_t blockdist = P_RADIUS(thing) + P_RADIUS(tmthing);
+    /* What can be picked up has a radius of 20, also when it is a key of the map's own that takes the place of a decoration. */
+    const fixed_t blockdist = (thing->flags & MF_SPECIAL ? 20*FRACUNIT : P_RADIUS(thing)) + P_RADIUS(tmthing);
 
     if (D_abs(thing->x - _g->tmx) >= blockdist || D_abs(thing->y - _g->tmy) >= blockdist)
         return true; // didn't hit it
@@ -488,6 +489,29 @@ bool Check_Sides(mobj_t* actor, int x, int y)
 // MOVEMENT CLIPPING
 //
 
+static bool P_CheckThings(void)
+{
+    int xl, xh, yl, yh, bx, by;
+
+    // The bounding box is extended by MAXRADIUS
+    // because mobj_ts are grouped into mapblocks
+    // based on their origin point, and can overlap
+    // into adjacent blocks by up to MAXRADIUS units.
+
+    xl = (_g->tmbbox[BOXLEFT] - _g->bmaporgx - MAXRADIUS)>>MAPBLOCKSHIFT;
+    xh = (_g->tmbbox[BOXRIGHT] - _g->bmaporgx + MAXRADIUS)>>MAPBLOCKSHIFT;
+    yl = (_g->tmbbox[BOXBOTTOM] - _g->bmaporgy - MAXRADIUS)>>MAPBLOCKSHIFT;
+    yh = (_g->tmbbox[BOXTOP] - _g->bmaporgy + MAXRADIUS)>>MAPBLOCKSHIFT;
+
+
+    for (bx=xl ; bx<=xh ; bx++)
+        for (by=yl ; by<=yh ; by++)
+            if (!P_BlockThingsIterator(bx,by,PIT_CheckThing))
+                return false;
+
+    return true;
+}
+
 //
 // P_CheckPosition
 // This is purely informative, nothing is modified
@@ -554,7 +578,12 @@ bool P_CheckPosition (mobj_t* thing,fixed_t x,fixed_t y)
         return true;
 
 
-    // Check lines first.
+    // The player checks things first, as in Doom: it picks up what is just beyond an edge that then stops it.
+    const bool player = P_MobjIsPlayer(thing);
+    if (player && !P_CheckThings())
+        return false;
+
+    // The others check lines first.
     //A player/monster is more likly to be blocked by a
     //line than a thing. This means we can reduce the number
     //of thing tests.
@@ -570,23 +599,7 @@ bool P_CheckPosition (mobj_t* thing,fixed_t x,fixed_t y)
                 return false; // doesn't fit
 
 
-    // The bounding box is extended by MAXRADIUS
-    // because mobj_ts are grouped into mapblocks
-    // based on their origin point, and can overlap
-    // into adjacent blocks by up to MAXRADIUS units.
-
-    xl = (_g->tmbbox[BOXLEFT] - _g->bmaporgx - MAXRADIUS)>>MAPBLOCKSHIFT;
-    xh = (_g->tmbbox[BOXRIGHT] - _g->bmaporgx + MAXRADIUS)>>MAPBLOCKSHIFT;
-    yl = (_g->tmbbox[BOXBOTTOM] - _g->bmaporgy - MAXRADIUS)>>MAPBLOCKSHIFT;
-    yh = (_g->tmbbox[BOXTOP] - _g->bmaporgy + MAXRADIUS)>>MAPBLOCKSHIFT;
-
-
-    for (bx=xl ; bx<=xh ; bx++)
-        for (by=yl ; by<=yh ; by++)
-            if (!P_BlockThingsIterator(bx,by,PIT_CheckThing))
-                return false;
-
-    return true;
+    return player || P_CheckThings();
 }
 
 

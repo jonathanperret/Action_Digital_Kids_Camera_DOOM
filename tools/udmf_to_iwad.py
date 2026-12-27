@@ -750,6 +750,7 @@ def main():
 
         # ---- sectors and things
         sectors = []
+        falls = {k for k, n in inside.items() if T[n]['type'] == '9999'}        # whose bottom leads elsewhere: one falls through such water
         for k, s in enumerate(C):
             names = []
             for plane in 'floor', 'ceiling':
@@ -765,7 +766,7 @@ def main():
                 flats['F_UPPER'] = bytes(4096)      # never drawn: the engine knows it by its name
                 report['ceilings open to what is above'] += 1
             sectors.append(struct.pack('<hh8s8shHH', int(number(s, 'heightfloor')), int(number(s, 'heightceiling')), *names,
-                                   min(255, int(number(s, 'lightlevel', 160))), 0x2000 if s.get('swim') else int(s.get('doomspecial', 0)), scripts.sector(s, inside.get(k)) if scripts else int(number(s, 'id'))))
+                                   min(255, int(number(s, 'lightlevel', 160))), 0x2000 if s.get('swim') and k not in falls else int(s.get('doomspecial', 0)), scripts.sector(s, inside.get(k)) if scripts else int(number(s, 'id'))))
         kept, sectors = simpler(kept, sectors)
         if scripts:
             scripts.end(T, {t.get('arg0') for t in L + T if t.get('special') == '71'})
