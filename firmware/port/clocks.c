@@ -42,24 +42,38 @@ static uint32_t draw(uint32_t *ticks)
     return picture();
 }
 
+/* The camera leaves USB (bit 6 of 0xa004) before the first change and comes back after the last: a clock changed under a live link can stop
+ * the link while the program goes on. So nothing is said before the end. */
 void plat_clocks(void)
 {
     static const uint16_t pairs[][2] = { BENCH_CLOCKS };       /* CPU, RAM, in MHz */
-    uint32_t t, same = 0;
-    for (int i = 0; i < 3; i++) { same = draw(&t); printf("CLOCKS 144 100: view %u us, picture %08x\n", (unsigned)(t * 15625u / 2048u), (unsigned)same); rest(200); }
-    for (unsigned i = 0; i < sizeof pairs / sizeof *pairs; i++) {
+    enum { N = sizeof pairs / sizeof *pairs };
+    static uint32_t took[N], got[N], again[N];
+    uint32_t t, same = 0, power;
+    for (int i = 0; i < 2; i++) { same = draw(&t); printf("CLOCKS 144 100: view %u us, picture %08x\n", (unsigned)(t * 15625u / 2048u), (unsigned)same); rest(200); }
+    printf("CLOCKS off USB for the changes\n");
+    rest(300);
+    __asm__ volatile("l.mfspr %0, r0, 0xa004" : "=r"(power));
+    __asm__ volatile("l.mtspr r0, %0, 0xa004" : : "r"(power & ~0x40u));
+    rest(500);
+    for (unsigned i = 0; i < N; i++) {
         const uint32_t cpu = pairs[i][0], ram = pairs[i][1];
-        printf("CLOCKS %u %u: trying\n", (unsigned)cpu, (unsigned)ram);
-        rest(250);
         if (ram != 100u) set_ram(ram * 2000000u);
         if (cpu != 144u) set_cpu(cpu * 2000000u);
-        const uint32_t h = draw(&t);
+        got[i] = draw(&took[i]);
         if (cpu != 144u) set_cpu(288000000u);
         if (ram != 100u) set_ram(200000000u);
-        const uint32_t again = picture();
-        printf("CLOCKS %u %u: view %u us, picture %s\n", (unsigned)cpu, (unsigned)ram, (unsigned)(t * 15625u / 2048u), h != same ? "WRONG" : again != same ? "wrong when read again" : "good");
-        rest(150);
+        again[i] = picture();
+        rest(100);
     }
-    printf("CLOCKS end\n");
+    __asm__ volatile("l.mfspr %0, r0, 0xa004" : "=r"(power));
+    __asm__ volatile("l.mtspr r0, %0, 0xa004" : : "r"(power | 0x40u));
+    for (int k = 0; k < 4; k++) {
+        rest(3000);
+        for (unsigned i = 0; i < N; i++)
+            printf("CLOCKS %u %u: view %u us, picture %s\n", pairs[i][0], pairs[i][1], (unsigned)(took[i] * 15625u / 2048u),
+                   got[i] != same ? "WRONG" : again[i] != same ? "wrong when read again" : "good");
+        printf("CLOCKS end\n");
+    }
 }
 #endif
