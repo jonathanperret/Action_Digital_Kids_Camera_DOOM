@@ -26,6 +26,7 @@ stock=${STOCK:-$root/dumps/stock-silvergear.bin}   # a stock dump of the Silverg
 apx() { python3 -m apxtool "$@"; }
 
 [ -f "$manifest" ] || { echo "no build: run  make -C firmware BOARD=silvergear-3222882" >&2; exit 1; }
+# (doom_host_keys_magic is in the builds on the C SDK, the only ones there are for the Silvergear: those of commits before cdde892)
 # the installed image must keep the SDK's flash driver (DOOM_STATS=1, the default) or it can only be re-flashed through the BootROM short
 python3 - "$elf" <<'PY' || { echo "this build has no host debug hooks (DOOM_STATS=0): build with the default DOOM_STATS=1 so the camera can be re-flashed over USB" >&2; exit 1; }
 import sys

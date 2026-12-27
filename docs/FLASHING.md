@@ -87,11 +87,13 @@ Useful while developing (builds with `DOOM_STATS=1`, the default):
 ```sh
 python3 -m apxtool debug --port 7-1 logs     # the firmware's printf output (use PYTHONPATH=tools/python); it drains the ring
 tools/screenshot.py shot.png                 # what the display is being sent, read back over USB (--board silvergear-3222882 --port 5-1)
-tools/keys.py tap START                      # press a key from the host (same --board / --port options)
 python3 -m apxtool debug --port 5-1 gpio info    # the key ladder as the firmware sees it: "adc", "state", "adc_timeouts"
 python3 -m apxtool debug --port 5-1 printer info # Silvergear: the last print's step timing (period_hist), temperature, battery
-tools/bot.py 120                             # god mode + random walk for two minutes, then read the log for EMPTY LUMP / I_Error
 ```
+
+The keys of the Vision 211646 can be pressed from the computer with `tools/camtest.py` of
+[vision-print-cam](https://github.com/jonathanperret/vision-print-cam), which works with any program built on its Rust library, this game
+included: `.venv/bin/python tools/camtest.py "hold UP 1.5" "key SHUTTER"`.
 
 ## 3. Install for cold boot (optional)
 
