@@ -32,7 +32,7 @@
 #include "p_zdoom.h"
 
 enum { CROSS = 1, USE = 2, REPEAT = 4 };
-enum { ENTERS = 9999, LEAVES = 9998 };      /* things whose action is for who enters or leaves their sector */
+enum { ENTERS = 9998, LANDS = 9999 };       /* things whose action is for who enters their sector, or comes to stand on its floor */
 
 typedef struct { unsigned short id; unsigned char special, lock; unsigned short how; short arg[5]; } zline_t;
 typedef struct { unsigned short index, tid; unsigned char special, item; short arg[5]; } zthing_t;
@@ -41,7 +41,7 @@ typedef struct { unsigned short lines, things, aliases, zero; } zmap_t;
 typedef struct { unsigned int lock, items; } zlock_t;
 typedef struct { unsigned short tid; short map, x, y, angle, zero; } zspot_t;
 typedef struct { unsigned short tid, count; } zcount_t;
-typedef struct { unsigned short locks, spots, counts, zero; } zglobal_t;
+typedef struct { unsigned short locks, spots, counts, said; } zglobal_t;       /* then `said` bytes: an item, what is said when one takes it, 0 */
 static_assert(sizeof(zline_t) == 16 && sizeof(zthing_t) == 16 && sizeof(zspot_t) == 12, "as tools/udmf_to_iwad.py writes them");
 
 static const zmap_t *here;
@@ -407,6 +407,8 @@ bool Z_ItemTouched(mobj_t *mo)
     const zthing_t *t = record(mo);
     if (!t || !t->item) return false;
     items |= 1u << (t->item - 1);
+    for (const char *s = (const char *)(counts + all->counts), *end = s + all->said; s < end; s += strlen(s) + 1)
+        if (*s == t->item) _g->player.message = s + 1;
     printf("zdoom: item %d\n", t->item);
     S_StartSound(_g->player.mo, sfx_itemup);
     _g->player.bonuscount += 6;
@@ -652,8 +654,8 @@ static void run(script_t *s)
 
 /* ---- the game */
 
-static struct { unsigned short sector, thing; } watch[96];      /* the sectors that do something to who enters or leaves */
-static int watched, stood;
+static struct { unsigned short sector, thing; } watch[96];      /* the sectors that do something to who enters or lands */
+static int watched, stood, landed;
 
 void Z_NewGame(void)
 {
@@ -673,6 +675,7 @@ void Z_NewGame(void)
     counts = (const zcount_t *)(spots + all->spots);
     code = W_CacheLumpNum(b);
     find_scripts();
+    if (_g->gamemap == LAST_MAP) return;    /* they are for the other map */
     for (int i = 0; i < scripts; i++)
         if (pointers[i].type == 1) start_script(pointers[i].number, 0, 0, 0);       /* OPEN */
 }
@@ -722,7 +725,7 @@ void Z_ThingsLoaded(void)
     for (int i = 0; i < here->things; i++)
     {
         const mapthing_t *t = &p_map_things[things[i].index];
-        if ((t->type == ENTERS || t->type == LEAVES) && watched < (int)(sizeof watch / sizeof *watch))
+        if ((t->type == ENTERS || t->type == LANDS) && watched < (int)(sizeof watch / sizeof *watch))
         {
             watch[watched].sector = R_PointInSector(t->x << FRACBITS, t->y << FRACBITS) - _g->sectors;
             watch[watched++].thing = i;
@@ -734,7 +737,7 @@ void Z_ThingsLoaded(void)
             const zthing_t *t = record(m);
             if (t && t->item) m->flags = (m->flags & ~(MF_SOLID | MF_SHOOTABLE)) | MF_SPECIAL;
         }
-    stood = -1;
+    stood = landed = -1;
     printf("zdoom: map %d, %d lines, %d things and %d sectors with an action, %d changes so far\n", _g->gamemap, here->lines, here->things, watched, written);
 }
 
@@ -746,14 +749,20 @@ void Z_Ticker(void)
         if (running[i].start && (!running[i].wait || !--running[i].wait)) run(&running[i]);
     mobj_t *mo = _g->player.mo;
     if (!here || !mo || _g->player.playerstate != PST_LIVE) return;
-    const int now = mo->sector - _g->sectors, before = stood;
-    if (now == before) return;
+    const int now = mo->sector - _g->sectors, before = stood, floor = mo->z <= mo->sector->floorheight ? now : -1;     /* over a gap: on no floor */
+    const bool enters = now != before, lands = floor >= 0 && floor != landed;
+    if (!enters && !lands) return;
     stood = now;
-    if (before < 0) return;
+    if (lands) landed = floor;
+    if (before < 0)         /* has just arrived: that is no way in */
+    {
+        landed = now;
+        return;
+    }
     for (int i = 0; i < watched; i++)
     {
         const zthing_t *t = &things[watch[i].thing];
-        if (watch[i].sector != (p_map_things[t->index].type == ENTERS ? now : before)) continue;
+        if (watch[i].sector != now || !(p_map_things[t->index].type == ENTERS ? enters : lands)) continue;
         who = mo;
         act(t->special, t->arg, NULL);
         if (_g->gameaction != ga_nothing) return;

@@ -617,9 +617,13 @@ bool P_TryMove(mobj_t* thing,fixed_t x,fixed_t y, bool dropoff)
                 // too big a step up
                 (!(thing->flags & MF_TELEPORT) &&
                  _g->tmfloorz - thing->z > 24*FRACUNIT))
+        {
+            if (thing->sector->special & SECTOR_WATER && P_MobjIsPlayer(thing) && _g->tmceilingz - _g->tmfloorz >= thing->height && _g->tmfloorz > thing->z)
+                thing->momz = 6*FRACUNIT;       /* swims up */
             return _g->tmunstuck
                     && !(_g->ceilingline && untouched(_g->ceilingline))
                     && !(  _g->floorline && untouched(  _g->floorline));
+        }
 
         /* killough 3/15/98: Allow certain objects to drop off
        * killough 7/24/98, 8/1/98:

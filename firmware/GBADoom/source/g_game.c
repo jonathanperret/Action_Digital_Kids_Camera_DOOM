@@ -443,7 +443,7 @@ bool G_Responder (event_t* ev)
  * that a line in that map has too, at the same place on the stairs. Heights are the same in both. Type 305 is Boom's silent teleporter from line to line (244),
  * from its front, to a line 306 of another part: the height above the floor stays the same. What was killed or taken stays so, by the numbers of the things.
  */
-#define PARTS       8
+#define PARTS       15
 #define MAP_THINGS  512
 static unsigned char gone[PARTS][MAP_THINGS / 8], spawned[MAP_THINGS / 8];
 static struct { short map, number, x, y, angle; bool above; } travel;     /* number -1: to the place x, y */
@@ -462,7 +462,7 @@ void G_Travel(const line_t *line, int side)
     const bool up = side ? front > back : back > front;
 
     if (_g->gameaction != ga_nothing || _g->player.playerstate != PST_LIVE || (line->const_special == 303 ? up != (line->tag >> 11 & 1) : side)) return;
-    travel.map = line->tag >> 12;
+    travel.map = (unsigned short)line->tag >> 12;
     travel.number = line->tag & 0x7ff;
     travel.x = line->bbox[BOXLEFT];
     travel.y = line->bbox[BOXBOTTOM];
@@ -720,7 +720,7 @@ void G_PlayerReborn ()
 void G_DoReborn ()
 {
 #if DOOM_ONE_MAP    /* from the start of all its parts */
-    _g->gamemap = 1;
+    if (_g->gamemap != LAST_MAP) _g->gamemap = 1;
     memset(gone, 0, sizeof gone);
     Z_NewGame();
 #endif
@@ -770,8 +770,18 @@ void G_DoCompleted (void)
 {
     _g->gameaction = ga_nothing;
 
-#if DOOM_ONE_MAP /* Changed for the JT5295 port: there is no other map, and no intermission. */
-    G_DeferedInitNew(_g->gameskill, 1, 1);
+#if DOOM_ONE_MAP /* Changed for the JT5295 port: after the map in parts comes one more if the file has it, then the first again; no intermission. */
+    if (_g->gamemap == LAST_MAP || W_CheckNumForName(LAST_MAP_NAME) < 0)
+    {
+        G_DeferedInitNew(_g->gameskill, 1, 1);
+        return;
+    }
+    G_PlayerFinishLevel();
+    if (_g->automapmode & am_active) AM_Stop();
+    memset(gone, 0, sizeof gone);
+    _g->gamemap = LAST_MAP;
+    Z_NewGame();
+    _g->gameaction = ga_loadlevel;
     return;
 #endif
 
@@ -1168,7 +1178,7 @@ void G_InitNew(skill_t skill, int episode, int map)
 
     if (map < 1)
         map = 1;
-    if (map > 9 && _g->gamemode != commercial)
+    if (map > (DOOM_ONE_MAP ? 15 : 9) && _g->gamemode != commercial)
         map = 9;
 
     M_ClearRandom();

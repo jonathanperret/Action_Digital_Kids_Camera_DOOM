@@ -43,6 +43,7 @@
 #include "r_main.h"
 #include "lprintf.h"
 #include "global_data.h"
+#include "g_game.h"
 
 // when to clip out sounds
 // Does not fit the large outdoor areas.
@@ -163,7 +164,7 @@ void S_Start(void)
                 mnum = spmus[_g->gamemap-1];
         }
 #if DOOM_ONE_MAP    /* Changed for the JT5295 port: the maps are parts of one. */
-    if (_g->idmusnum == -1) mnum = mus_e1m1;
+    if (_g->idmusnum == -1) mnum = _g->gamemap == LAST_MAP ? mus_e1m2 : mus_e1m1;
 #endif
     S_ChangeMusic(mnum, true);
 }

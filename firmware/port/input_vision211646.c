@@ -96,7 +96,7 @@ static uint32_t route_keys(void)
     if (step >= steps || !mo || now <= 35 || _g->gameaction != ga_nothing) return 0;
     if (now == last) return held;
     const short r[] = { route[step].what, route[step].a, route[step].b, route[step].c };
-    const bool walks = r[0] == 'G' || r[0] == 'X', again = now < last;
+    const bool walks = r[0] == 'G' || r[0] == 'X' || r[0] == 'P', again = now < last;
     last = now;
     held = 0;
     static int32_t was_x, was_y;
@@ -147,18 +147,38 @@ static uint32_t route_keys(void)
         return held;
     }
     const int32_t tx = r[2] * 65536, ty = r[3] * 65536;
-    if (r[0] == 'G' && P_AproxDistance(tx - x, ty - y) >> 16 < 14)
+    if (r[0] == 'P')            /* turns to the place, comes close if it can, and presses there */
+    {
+        if (!still && tries < 50 && ++tries && (P_AproxDistance(tx - x, ty - y) >> 16 > 44 || moved > 1))
+            return held = turn_to(mo, tx, ty, &off) <= ANG45 / 6 && P_AproxDistance(tx - x, ty - y) >> 16 > 44 ? KBIT(KEYD_UP) : 0;
+        if (turn_to(mo, tx, ty, &off) <= ANG45 / 6) held = ++still > 5 && still < 9 ? KBIT(KEYD_A) : 0;    /* it may still be down from the step before */
+        if (still > 16) step++, since = -1;
+        return held;
+    }
+    if (r[0] == 'G' && P_AproxDistance(tx - x, ty - y) >> 16 < (_g->player.bonuscount >= 4 ? 64 : 14))     /* there, or has just taken what is there */
+    {
+        step++, since = -1;
+        return 0;
+    }
+    const int took = now - since, left = P_AproxDistance(tx - x, ty - y) >> 16;
+    if (r[0] == 'G' && took > 180 && left < 48 + took / 20)      /* caught on a corner, but as good as there */
     {
         step++, since = -1;
         return 0;
     }
     if (turn_to(mo, tx, ty, &off) > ANG45 / 4) return 0;    /* turns first, so that it stays on its line */
     held = KBIT(KEYD_UP);
-    still = moved < 1 || still > 40 ? still + 1 : 0;
+    if (r[0] == 'G' && moved > 3 && left < moved * 10)      /* lets go of the key before a sharp turn: it slides ten times what it does in a tic */
+    {
+        const bool more = step + 1 < steps && route[step + 1].what != 'D' && route[step + 1].what != 'T' && route[step + 1].what != 'P';
+        const uint32_t bend = more ? R_PointToAngle2(tx, ty, route[step + 1].b * 65536, route[step + 1].c * 65536) - mo->angle : ANG180;
+        if (bend > ANG45 && bend < 0u - ANG45) return held = 0;
+    }
+    still = moved < 1 || still > 100 ? still + 1 : 0;
     if (still && still % 12 < 2) held = KBIT(KEYD_A);
-    if (still > 40 && still % 40 >= 20 && moved > 3) still = 0;     /* on its way again */
-    if (still > 40) held = still % 40 < 8 ? KBIT(KEYD_DOWN) : still % 40 < 20 ? KBIT(still / 40 % 2 ? KEYD_L : KEYD_R) : held;     /* caught on something: back, then to one side */
-    if (still > 260)
+    if (still > 100 && still % 40 >= 20 && moved > 3) still = 0;     /* on its way again */
+    if (still > 100) held = still % 40 < 8 ? KBIT(KEYD_DOWN) : still % 40 < 20 ? KBIT(still / 40 % 2 ? KEYD_L : KEYD_R) : held;     /* caught on something: back, then to one side */
+    if (still > 320 || took > 1400)
     {
         printf("route: STUCK in step %d, map %d at %d %d, for %d %d\n", step, _g->gamemap, (int)(x >> 16), (int)(y >> 16), r[2], r[3]);
         step++, since = -1;

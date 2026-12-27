@@ -23,7 +23,7 @@ DOT = struct.pack('<4hI6B', 1, 1, 0, 0, 12, 0, 1, 0, 0, 0, 255) + b'\0\0'       
 MAP = ('E1M1', 'THINGS', 'LINEDEFS', 'SIDEDEFS', 'SEGS', 'SSECTORS', 'NODES', 'SECTORS', 'REJECT', 'BLOCKMAP', 'SECLINES')
 
 
-TITLE = 8       # the number of the map that the title is loaded as, P_LoadTitle of firmware/GBADoom/source/p_setup.c
+TITLE = 32      # the number of the map that the title is loaded as, P_LoadTitle of firmware/GBADoom/source/p_setup.c
 
 
 def fewer_columns(cols, pool, texture1, palette, wanted, target=0, limit=1e9, fixed=()):
@@ -115,6 +115,8 @@ def pack_all(a, lumps, raw, base, engine):
             kind, mask, b = 'title', 1 << TITLE - 1, Path(a.title).read_bytes() if name == 'TITLEPIC' else base.get('D_DM2TTL', b)
         elif name.startswith('D_'):
             kind, mask, b = 'music', every if name == 'D_E1M1' or name == 'D_INTROA' and not a.bare else 0, base.get(name, b)
+            if a.last_music and name == 'D_E1M2':       # LAST_MAP of firmware/GBADoom/source/g_game.c
+                mask, b = 1 << maps[-1], dict(wad_trim.read_wad(a.last_music.rpartition(':')[0]))[a.last_music.rpartition(':')[2]]
         elif name in pack.PICTURES or name.startswith('WI'):
             kind, mask, b = 'title and intermission', every if name == 'TITLEPIC' else 0, DOT if a.bare else base.get(name, b)
         if kind != 'sprites' or mask:           # the engine does without: a sprite with no frames is not drawn
@@ -204,6 +206,7 @@ def main():
     ap.add_argument('--bare', action='store_true')
     ap.add_argument('--room', type=int, default=2532 * 1024, help='WAD_ROOM of firmware/port/wad.c')
     ap.add_argument('--music', help='FILE.wad:LUMP, the music of the map in place of that of E1M1')
+    ap.add_argument('--last-music', help='the same for the last map, which is one of its own after the parts of the first')
     ap.add_argument('--title', help='a picture of 320 x 200 in Doom format, shown before the game starts, with the music D_DM2TTL')
     ap.add_argument('--more', help='a WAD with the scripts and actions that tools/udmf_to_iwad.py wrote beside its own')
     a = ap.parse_args()

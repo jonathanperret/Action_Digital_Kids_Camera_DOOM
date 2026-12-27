@@ -37,6 +37,7 @@
 #include "p_maputl.h"
 #include "p_map.h"
 #include "p_tick.h"
+#include "p_spec.h"
 #include "sounds.h"
 #include "st_stuff.h"
 #include "hu_stuff.h"
@@ -181,7 +182,7 @@ void P_XYMovement (mobj_t* mo)
     // slow down
 
     /* no friction for missiles or skulls ever, no friction when airborne */
-    if (mo->flags & (MF_MISSILE | MF_SKULLFLY) || mo->z > mo->floorz)
+    if (mo->flags & (MF_MISSILE | MF_SKULLFLY) || (mo->z > mo->floorz && !(player && mo->sector->special & SECTOR_WATER)))
         return;
 
     /* killough 8/11/98: add bouncers
@@ -357,6 +358,8 @@ void P_ZMovement (mobj_t* mo)
             if (!mo->momz)
                 mo->momz = -GRAVITY;
             mo->momz -= GRAVITY;
+            if (mo->sector->special & SECTOR_WATER && P_MobjIsPlayer(mo) && mo->momz < -3*FRACUNIT)
+                mo->momz = -3*FRACUNIT;
         }
 
     if (mo->z + mo->height > mo->ceilingz)

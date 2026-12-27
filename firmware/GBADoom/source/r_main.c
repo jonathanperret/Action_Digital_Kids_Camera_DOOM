@@ -88,3 +88,11 @@ void R_SetupFrame (player_t *player)
 }
 
 
+
+/* Where the edges of the walls of a view are noted, for the sprites and the grids that come after them: the larger of the engine's own table and this room. */
+void R_RoomForOpenings(short *at, int count)
+{
+    const bool own = count <= MAXOPENINGS;
+    _g->openings = own ? _g->openings_table : at;
+    _g->most_openings = own ? MAXOPENINGS : count;
+}

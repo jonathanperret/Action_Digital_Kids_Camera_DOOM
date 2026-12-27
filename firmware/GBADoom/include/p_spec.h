@@ -86,6 +86,7 @@
 #define DAMAGE_MASK     0x60
 #define DAMAGE_SHIFT    5
 #define SECRET_MASK     0x80
+#define SECTOR_WATER    0x2000      /* deep water, tools/udmf_areas.py: one sinks slowly, can move on the way, and rises along what is too high to step on */
 #define SECRET_SHIFT    7
 #define FRICTION_MASK   0x100
 #define FRICTION_SHIFT  8

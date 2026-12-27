@@ -26,7 +26,7 @@ from pathlib import Path
 
 import wad_trim
 
-MAPS = [f'E1M{i}' for i in range(1, 10)]
+MAPS = [f'E{e}M{i}' for e in (1, 2) for i in range(1, 10)]
 ALL = (1 << len(MAPS)) - 1
 SECTOR = 512
 COLUMN = 128

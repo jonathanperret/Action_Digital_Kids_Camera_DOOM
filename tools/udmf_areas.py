@@ -27,6 +27,17 @@ import zipfile
 from PIL import Image
 
 RISING = 29000          # the numbers of the sectors that become doors
+# the gate of the fire house, by sector: there one can jump over it, here nobody can jump and it stands open
+OPEN = {28152: -24}
+# second floors high above the first, that one walks on: the way round the brutalist house; and in house 2's wing the landing between the door and the stairs, by sector
+RAISED = {'224', '225', '226', '227', '228', '289', '290', '291', '292', '499'}
+RAISED_SECTORS = {13175, 13193, 13237}
+# falls that lead to a part of the map that is not taken: to the start of the walkway one fell from instead
+ELSEWHERE = {'1204': '1197', '1631': '1197'}
+LEFT_OUT = {'21001', '21002', '21003', '21004'}         # a thousand balls: too many for the memory
+SHOWN = {'Pop': (30, 'COL1'), 'Milkshake': (31, 'COL2'), 'Ring': (32, 'COL3'), 'TunaCan': (33, 'COL4'), 'Frisbee': (37, 'COL6'), 'Ornament': (48, 'ELEC'), 'Bottle': (47, 'SMIT'),
+         'Baseball': (43, 'TRE1'), 'Crayons': (54, 'TRE2'), 'RubberDucky': (28, 'POL2'), 'Medication': (24, 'POL5'), 'Controller': (27, 'POL4'), 'Pumpkin': (25, 'POL1'),
+         'Wine': (34, 'CAND'), 'd20': (35, 'CBRA'), 'Puppy': (2028, 'COLU')}      # what one collects: as things of Doom that the map does not have, whose sprites get the pictures
 
 
 def lumps_of(d):
@@ -36,7 +47,7 @@ def lumps_of(d):
         yield name.split(b'\0')[0].decode('latin1').upper(), d[p:p + size]
 
 
-def scripts_and_keys(z, m, things):
+def scripts_and_keys(z, m, things, lines):
     """What tools/udmf_to_iwad.py needs of the whole map: its scripts, which things open which locks, and how many things have each number."""
     if 'BEHAVIOR' not in m:
         return []
@@ -44,7 +55,23 @@ def scripts_and_keys(z, m, things):
     kinds = {name: int(n) for name, n in re.findall(r'(?im)^\s*actor\s+(\w+)\s*:\s*key\s+(\d+)', text('DECORATE'))}
     locks = {n: re.findall(r'(?m)^\s*(\w+)\s*$', body) for n, body in re.findall(r'(?is)lock\s+(\d+)\s*\{(.*?)\}', text('LOCKDEFS'))}
     numbers = collections.Counter(t['id'] for t in things if t.get('id', '0') != '0')
-    return [('BEHAVIOR', m['BEHAVIOR']), ('SCRIPTS', m.get('SCRIPTS', b'')), ('ZINFO', json.dumps({'keys': kinds, 'locks': locks, 'numbers': numbers}).encode())]
+    shown, messages, pictures = {}, {}, []
+    for name, body in re.findall(r'(?is)actor\s+(\w+)\s*:\s*key\s+\d+\s*\{(.*?States\s*\{.*?)\}', text('DECORATE')):
+        says = re.search(r'(?i)PickupMessage\s+"([^"]+)"', body)
+        if says:
+            messages[kinds[name]] = says[1]
+        if name in SHOWN:
+            first, letter = re.search(r'(?is)Spawn:\s*(\w{4})\s+(\w)', body).groups()
+            by = float((re.search(r'(?i)Scale\s+([\d.]+)', body) or [0, 1])[1])
+            im = Image.open(io.BytesIO(z.read(next(n for n in z.namelist() if n.startswith(f'SPRITES/{first}{letter}0')))), formats=['PNG']).convert('RGBA')
+            im = im.resize((max(1, round(im.width * by)), max(1, round(im.height * by))), Image.LANCZOS)
+            f = io.BytesIO()
+            im.save(f, 'PNG')
+            kind, sprite = SHOWN[name]
+            shown[kinds[name]] = kind, sprite + 'A0'
+            pictures.append((sprite + 'A0', f.getvalue()))
+    return [*pictures, ('BEHAVIOR', m['BEHAVIOR']), ('SCRIPTS', m.get('SCRIPTS', b'')), ('ZINFO', json.dumps({'keys': kinds, 'locks': locks, 'numbers': numbers, 'shown': shown, 'messages': messages,
+                                                                                  'ways': sorted({b['arg0'] for b in things + lines if b.get('special') in ('70', '71') and 'arg0' in b})}).encode())]
 
 
 def deepen_pockets(L, S, place, lines):
@@ -79,6 +106,44 @@ def deepen_pockets(L, S, place, lines):
         for v in ends:
             place[v] = place[v][0] + nx * more, place[v][1] + ny * more
         print(f'behind the portal {l.get("id")}: {depth:.0f} deep, now 32')
+
+
+def layers(L, S, C, lines):
+    """A sector can have a second floor in zdoom (Sector_Set3dFloor, whose planes are those of a sector elsewhere); here it has one. Over a pit, and where it is a stair, the solid
+    one becomes the ground; one that hangs from the ceiling becomes the ceiling; deep water that one swims in becomes shallow."""
+    of = lambda c, k: float(c.get('height' + k, 0))
+    tagged = collections.defaultdict(list)
+    for n in {int(S[int(l[k])]['sector']) for l in lines for k in ('sidefront', 'sideback') if k in l}:
+        for i in (C[n].get('id', '0') + ' ' + C[n].get('moreids', '').strip('"')).split():
+            tagged[i].append(n)
+    for n, floor in OPEN.items():
+        C[n]['heightfloor'] = str(floor)
+    ground, count, water = {}, collections.Counter(), {}
+    for l in L:
+        if l.get('special') != '160' or l.get('arg0', '0') == '0':
+            continue
+        layer, kind = C[int(S[int(l['sidefront'])]['sector'])], int(l.get('arg1', 0)) & 3
+        low, top = of(layer, 'floor'), of(layer, 'ceiling')
+        for n in tagged[l['arg0']]:
+            floor, ceiling = of(C[n], 'floor'), of(C[n], 'ceiling')
+            if kind == 1 and floor < top and ceiling - top >= 56 and (low - floor < 56 or low - floor > 500 or l['arg0'] in RAISED or n in RAISED_SECTORS):
+                if n not in ground or top > ground[n][0]:
+                    ground[n] = top, layer
+            elif kind == 1 and top >= ceiling and low - floor >= 16:
+                C[n].update(heightceiling=layer['heightfloor'], textureceiling=layer['texturefloor'])
+                count['ceilings lower'] += 1
+            elif kind == 2 and low == floor and top - floor > 64 and layer.get('id', '0') == '0':
+                ground.setdefault(n, (top - 16, layer))
+            elif kind == 2 and top - floor >= 56:
+                water[n] = top
+    for n, (top, layer) in ground.items():
+        C[n].update(heightfloor=str(top), texturefloor=layer['textureceiling'])
+    for n in water:
+        if n not in ground:             # one swims there (SECTOR_WATER of the engine)
+            C[n]['swim'] = 'true'
+            count['deep water'] += 1
+    print(f'second floors: {len(ground)} became the ground', dict(count))
+    return set(ground)
 
 
 def rising_doors(L, S, C, place, lines):
@@ -219,7 +284,7 @@ def shared_stairs(L, S, C, place, area, want, other, to_map):
     part = {'floor': 'texturebottom', 'ceiling': 'texturetop'}[plane]
     used = collections.Counter(s['texturemiddle'] for l in L if area(l) == other and 'sideback' not in l and sector(l, 'sidefront') in match.values()
                                for s in [old_sides[int(l['sidefront'])]] if 'texturemiddle' in s)
-    plain = used.most_common(1)[0][0]
+    plain = used.most_common(1)[0][0] if used else '"-"'
     filled = collections.Counter()
     for l in mine:
         if 'sideback' not in l or not any(sector(l, k) in match for k in sides(l)):
@@ -339,6 +404,7 @@ def main():
             if x0 <= x <= x1 and y0 <= y <= y1:
                 place[n] = x, y1 - 4 * (y1 - y)
     deepen_pockets(L, S, place, lines)
+    raised = layers(L, S, C, lines)
     rising_doors(L, S, C, place, lines)
     landing = shared_stairs(L, S, C, place, area, want, *map(int, a.stairs.split(':'))) if a.stairs else None
     parts = dict(map(int, p.split(':')) for p in a.teleports.split(',')) if a.teleports else {}
@@ -363,17 +429,25 @@ def main():
         l.update(new)
         print(f'teleporter to another map: {place[int(l["v1"])]} {place[int(l["v2"])]}, {new}')
 
-    def inside(x, y):
-        """Whether a point is in one of the areas: the side of the nearest line to its east."""
+    def at_point(x, y):
+        """The sector at a point, if it is in one of the areas: the side of the nearest line to its east."""
         best = None
         for l in lines:
             (ax, ay), (bx, by) = place[int(l['v1'])], place[int(l['v2'])]
             if (ay > y) != (by > y):
                 at = ax + (y - ay) / (by - ay) * (bx - ax)
                 if at > x and (best is None or at < best[0]):
-                    best = at, ('sidefront' if by < ay else 'sideback') in l
-        return bool(best and best[1])
-    things = [t for t in T if inside(float(t['x']), float(t['y']))]
+                    best = at, l.get('sidefront' if by < ay else 'sideback')
+        return int(S[int(best[1])]['sector']) if best and best[1] is not None else None
+    things = []
+    for t in T:
+        sector = at_point(float(t['x']), float(t['y'])) if t['type'] not in LEFT_OUT else None
+        if sector is not None and not (sector in raised and t.get('special') == '71' and t.get('arg0') in ELSEWHERE):     # a fall below what is now the ground
+            things.append(t)
+    for t in things:
+        if t.get('special') == '71':
+            t['arg0'] = ELSEWHERE.get(t.get('arg0'), t.get('arg0', '0'))
+    landing = landing or next(((t['x'], t['y']) for t in things if int(t['type']) < 9000), None)       # the engine wants a start, whether or not one starts there
     if landing and not any(t['type'] == '1' for t in things):
         things.append(dict(type='1', x=landing[0], y=landing[1], angle='0', **{k: 'true' for k in ('skill1', 'skill2', 'skill3', 'skill4', 'skill5', 'single')}))
     lines += extra
@@ -446,7 +520,7 @@ def main():
         im.save(f, 'PNG')
         walls.append((name, f.getvalue()))
     lumps = [('MAP01', b''), ('TEXTMAP', ''.join(out).encode('latin1')), ('ENDMAP', b''), ('TX_START', b''), *walls, ('TX_END', b''),
-             ('F_START', b''), *flats, ('F_END', b''), *scripts_and_keys(z, dict(lumps_of(z.read(a.wad))), T)]
+             ('F_START', b''), *flats, ('F_END', b''), *scripts_and_keys(z, dict(lumps_of(z.read(a.wad))), T, L)]
     body, table = b'', b''
     for name, b in lumps:
         table += struct.pack('<ii8s', 12 + len(body), len(b), name.encode())

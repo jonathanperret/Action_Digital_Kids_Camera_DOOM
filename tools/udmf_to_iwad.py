@@ -158,7 +158,7 @@ ACTIONS = {12, 20, 21, 22, 23, 35, 36, 37, 40, 41, 47, 62, 66, 67, 71, 80, 113, 
 PLANES = ACTIONS - {71, 80, 127, 132, 243}
 DOOM_KEYS = {'BlueCard': 0, 'YellowCard': 1, 'RedCard': 2, 'BlueSkull': 3, 'YellowSkull': 4, 'RedSkull': 5}     # card_t
 DOOM_LOCKS = {1: 'RedCard', 2: 'BlueCard', 3: 'YellowCard', 4: 'RedSkull', 5: 'BlueSkull', 6: 'YellowSkull'}    # zdoom's own LOCKDEFS
-WATCHED = {'9998', '9999'}      # things whose action is for who leaves or enters their sector
+WATCHED = {'9998', '9999'}      # things whose action is for who enters their sector (9998) or stands on its floor (9999)
 
 
 def stepped_slopes(m):
@@ -171,26 +171,62 @@ def stepped_slopes(m):
             known[p] = len(V)
             V.append({'x': str(p[0]), 'y': str(p[1])})
         return str(known[p])
-    slopes = {}
+    slopes, planes = {}, {}
+    sector = lambda l, k: int(S[int(l[k])]['sector'])
+    corners = collections.defaultdict(set)
+    for l in L:
+        for k in ('sidefront', 'sideback'):
+            if k in l:
+                corners[sector(l, k)] |= {place(l['v1']), place(l['v2'])}
+    def signed(a, b, p):
+        return ((p[0] - a[0]) * (b[1] - a[1]) - (p[1] - a[1]) * (b[0] - a[0])) / math.dist(a, b)
     for l in L:
         for arg, plane in ('arg1', 'heightceiling'), ('arg0', 'heightfloor'):
             way = int(number(l, arg))
             if l.get('special') == '181' and way in (1, 2) and 'sideback' in l:
-                own, other = (int(S[int(l[k])]['sector']) for k in (('sidefront', 'sideback') if way == 1 else ('sideback', 'sidefront')))
+                own, other = (sector(l, k) for k in (('sidefront', 'sideback') if way == 1 else ('sideback', 'sidefront')))
                 floor, low, high = number(C[own], 'heightfloor'), number(C[own], plane), number(C[other], plane)
+                a, b = place(l['v1']), place(l['v2'])
+                if signed(a, b, max(corners[own], key=lambda p: abs(signed(a, b, p)))) < 0:
+                    a, b = b, a
+                far = max(signed(a, b, p) for p in corners[own])
+                planes.setdefault((own, plane), (a, b, low, high, far))
                 if plane == 'heightceiling' and low - floor < 56 <= high - floor:
-                    slopes.setdefault(own, (place(l['v1']), place(l['v2']), low, high, plane, 8))
+                    slopes.setdefault(own, (a, b, low, high, plane, 8, far))
                 elif plane == 'heightfloor' and abs(high - low) > 24:
-                    slopes.setdefault(own, (place(l['v1']), place(l['v2']), low, high, plane, math.ceil(abs(high - low) / 16)))
+                    slopes.setdefault(own, (a, b, low, high, plane, math.ceil(abs(high - low) / 16), far))
+    named = {}
+    for n, c in enumerate(C):
+        for i in [c.get('id', '0')] + c.get('moreids', '').strip('"').split():
+            named.setdefault(i, n)
+    copies = []                                 # Plane_Copy: a sector has the ceiling of another
+    for l in L:
+        if l.get('special') == '118':
+            for arg, k in ('arg1', 'sidefront'), ('arg3', 'sideback'):
+                if k in l and l.get(arg, '0') in named and l.get(arg, '0') != '0':
+                    copies.append((sector(l, k), named[l[arg]]))
+            if 'sideback' in l and int(number(l, 'arg4')) & 12:
+                pair = sector(l, 'sideback'), sector(l, 'sidefront')
+                copies.append(pair if int(number(l, 'arg4')) & 4 else pair[::-1])
+    for _ in range(4):
+        for n, source in copies:
+            if (source, 'heightceiling') in planes and (n, 'heightceiling') not in planes:
+                a, b, low, high, far = planes[n, 'heightceiling'] = planes[source, 'heightceiling']
+                floor, nearest = number(C[n], 'heightfloor'), min(signed(a, b, p) for p in corners[n])
+                if number(C[n], 'heightceiling') - floor < 56 <= high - (high - low) * nearest / far - floor:
+                    slopes.setdefault(n, (a, b, low, high, 'heightceiling', 8, far))
+                    report['ceilings with the slope of another'] += 1
     around = lambda n: [(l, k) for l in L for k in ('sidefront', 'sideback') if k in l and int(S[int(l[k])]['sector']) == n]
-    for n, (a, b, low, high, plane, steps) in slopes.items():
+    for n, (a, b, low, high, plane, steps, far) in slopes.items():
         length = math.dist(a, b)
-        away = lambda p: abs((p[0] - a[0]) * (b[1] - a[1]) - (p[1] - a[1]) * (b[0] - a[0])) / length
+        away = lambda p: signed(a, b, p)
         along = lambda p: ((p[0] - a[0]) * (b[0] - a[0]) + (p[1] - a[1]) * (b[1] - a[1])) / length
-        far = max(away(place(l[v])) for l, _ in around(n) for v in ('v1', 'v2'))
         if plane == 'heightfloor' and far < abs(high - low):       # too steep to walk on
             continue
-        cuts = [round(far * k / steps) for k in range(1, steps)]
+        least, most = (f(away(place(l[v])) for l, _ in around(n) for v in ('v1', 'v2')) for f in (min, max))
+        first = max(0, math.floor(least * steps / far + .01)) if least > 0 else -math.ceil(-least * steps / far - .01)
+        cuts = [c for c in (round(far * k / steps) for k in range(first + 1, math.ceil(most * steps / far) + 1)) if least + .5 < c < most - .5]
+        first = sum(round(far * k / steps) <= least + .5 for k in range(first + 1, first + 3)) + first
         for l in {id(l): l for l, _ in around(n)}.values():
             p, q = place(l['v1']), place(l['v2'])
             at = sorted((c for c in cuts if min(away(p), away(q)) < c < max(away(p), away(q))), reverse=away(p) > away(q))
@@ -212,11 +248,11 @@ def stepped_slopes(m):
         def inside(p):
             return sum((s[1] > p[1]) != (e[1] > p[1]) and p[0] < s[0] + (p[1] - s[1]) / (e[1] - s[1]) * (e[0] - s[0]) for s, e in edge) % 2 == 1
         strips = [n]
-        for k in range(1, steps):
+        for k in range(len(cuts)):
             C.append(dict(C[n]))
             strips.append(len(C) - 1)
         for k, number_of in enumerate(strips):
-            C[number_of][plane] = str(round(high - (high - low) * (k + .5) / steps))
+            C[number_of][plane] = str(round(high - (high - low) * (first + k + .5) / steps))
         strip = lambda p: strips[sum(away(p) > c for c in cuts)]
         for l, k in around(n):
             p, q = place(l['v1']), place(l['v2'])
@@ -236,6 +272,19 @@ def stepped_slopes(m):
                     S.extend({'sector': str(strip(x))} for x in (right, left))
                     L.append({'v1': vertex(p), 'v2': vertex(q), 'sidefront': str(len(S) - 2), 'sideback': str(len(S) - 1), 'twosided': 'true'})
         report[f'sloped {plane[6:]}s made of steps'] += 1
+
+
+def headroom(m):
+    """Between two slopes that are flat here, one's floor may leave too little under the other's ceiling: that ceiling goes up to what a player needs."""
+    S, C = m['sidedef'], m['sector']
+    for l in m['linedef']:
+        if l.get('special') in ('118', '181') and 'sideback' in l and l.get('blocking') != 'true':
+            both = [C[int(S[int(l[k])]['sector'])] for k in ('sidefront', 'sideback')]
+            floor = max(number(c, 'heightfloor') for c in both)
+            low = min(both, key=lambda c: number(c, 'heightceiling'))
+            if 40 <= number(low, 'heightceiling') - floor < 56 <= min(number(c, 'heightceiling') - number(c, 'heightfloor') for c in both):
+                low['heightceiling'] = str(floor + 56)
+                report['ceilings higher where two slopes meet'] += 1
 
 
 def cut_where_they_part(lines):
@@ -270,12 +319,13 @@ def without_slivers(lines, sectors):
         at[frozenset(l[:2])].append(l)
     gone = set()
     ends = lambda l: [s[5] for s in l[5:]]
+    tags = lambda *some, but=None: {n for k in some if k != but for n in (sectors[k].get('id', '0') + ' ' + sectors[k].get('moreids', '').strip('"')).split()} - {'0'}
     todo = [group for group in at.values() if len(group) > 1]
     while todo:
         group = todo.pop()
         pair = next(((a, b, thin) for i, a in enumerate(group) for b in group[i + 1:] for thin in set(ends(a)) & set(ends(b))
                      if not (a[3] and b[3]) and {a[3], b[3]} <= {0, 114, 309} and max(len(a), len(b)) == 7 and set(ends(a)) != set(ends(b))
-                     and not (numbered(sectors[thin]) and not (a[3] or b[3]))), None)
+                     and not (tags(thin) - tags(*ends(a), *ends(b), but=thin) and not (a[3] or b[3]))), None)     # one that something moves stays
         if not pair:
             continue
         a, b, thin = pair
@@ -341,6 +391,8 @@ class Scripts:
         self.item = {n: self.bit[name] + 1 for name, n in info['keys'].items()}
         self.locks = {**{n: [name] for n, name in DOOM_LOCKS.items()}, **{int(n): names for n, names in info['locks'].items()}}
         self.numbers = info['numbers']
+        self.ways = set(info.get('ways', ()))          # where the teleporters of the whole map lead
+        self.messages = {int(n): m for n, m in info.get('messages', {}).items()}
         self.maps, self.spots = [], []
 
     def begin(self, lines, things):
@@ -375,7 +427,7 @@ class Scripts:
             item = self.item.get(int(t['type']), 0)
             if own or special or item:
                 self.things.append(struct.pack('<HHBB5h', i, own, special, item, *(int(float(t.get(f'arg{k}', 0))) for k in range(5))))
-            if str(own) in self.said | ways:
+            if str(own) in self.said | self.ways | ways:
                 self.spots.append(struct.pack('<Hhhhhh', own, n, round(number(t, 'x')), round(number(t, 'y')), int(number(t, 'angle')) % 360, 0))
         same = b''.join(struct.pack('<HH', int(i), tag) for (ids, _), tag in self.sets.items() for i in ids)
         self.maps.append(struct.pack('<4H', len(self.lines), len(self.things), len(same) // 4, 0) + b''.join(self.lines + self.things) + same)
@@ -384,7 +436,8 @@ class Scripts:
         locks = b''.join(struct.pack('<II', n, sum(1 << self.bit[k] for k in names if k in self.bit)) for n, names in sorted(self.locks.items()))
         counts = b''.join(struct.pack('<HH', int(n), c) for n, c in self.numbers.items() if n in self.said)
         spots = b''.join(self.spots)
-        return [('BEHAVIOR', self.code), ('ZGLOBAL', struct.pack('<4H', len(locks) // 8, len(spots) // 12, len(counts) // 4, 0) + locks + spots + counts),
+        said = b''.join(bytes([self.item[k]]) + v.encode('latin1') + b'\0' for k, v in self.messages.items() if k in self.item)
+        return [('BEHAVIOR', self.code), ('ZGLOBAL', struct.pack('<4H', len(locks) // 8, len(spots) // 12, len(counts) // 4, len(said)) + locks + spots + counts + said),
                 *((f'ZMAP{i + 1}', b) for i, b in enumerate(self.maps))]
 
 
@@ -399,7 +452,7 @@ def simpler(lines, sectors):
         return n
     left = []
     for l in lines:
-        if len(l) == 7 and not l[3] and not l[2] & 3 and l[5][4] == l[6][4] == '-':
+        if len(l) == 7 and not l[3] and not l[4] and not l[2] & 3 and l[5][4] == l[6][4] == '-':
             f, b = l[5][5], l[6][5]
             if f == b or sectors[f] == sectors[b] and sectors[f][24:] == b'\0\0':
                 same[root(f)] = root(b)
@@ -525,6 +578,7 @@ def main():
     def level(m):
         """The lumps of a map, and its size."""
         stepped_slopes(m)
+        headroom(m)
         V, L, S, C, T = (m[k] for k in ('vertex', 'linedef', 'sidedef', 'sector', 'thing'))
         inside = {}
         if scripts:
@@ -661,7 +715,9 @@ def main():
             special, tag = 0, 0
             kind = int(l.get('special', 0))
             arg = [int(number(l, f'arg{i}')) for i in range(5)]
-            if kind == 12:      # Door_Raise(tag, speed, delay): SR, the fast one
+            if 'doomspecial' in l:          # tools/doom_to_udmf.py
+                special, tag = int(l['doomspecial']), int(l['doomtag'])
+            elif kind == 12:    # Door_Raise(tag, speed, delay): SR, the fast one
                 special, tag = 114, arg[0]
             elif kind == 62:    # Plat_DownWaitUpStay(tag, speed, delay): SR, the fast one
                 special, tag = 123, arg[0]
@@ -684,7 +740,7 @@ def main():
                 special, tag = 263 if arg[2] else 244, pair[frozenset((l.get('id'), l.get('arg1')))]
             elif kind:
                 report[{9: 'Line_Horizon', 182: 'Line_Mirror', 209: 'Transfer_Heights'}.get(kind, f'special {kind}') + ' left out'] += 1
-            if scripts and (not special and kind not in (9, 156) or 'locknumber' in l or kind == 194):
+            if scripts and 'doomspecial' not in l and (not special and kind not in (9, 156) or 'locknumber' in l or kind == 194):
                 n = scripts.line(l)
                 if n is not None:
                     special, tag = 309, n
@@ -709,7 +765,7 @@ def main():
                 flats['F_UPPER'] = bytes(4096)      # never drawn: the engine knows it by its name
                 report['ceilings open to what is above'] += 1
             sectors.append(struct.pack('<hh8s8shHH', int(number(s, 'heightfloor')), int(number(s, 'heightceiling')), *names,
-                                   min(255, int(number(s, 'lightlevel', 160))), 0, scripts.sector(s, inside.get(k)) if scripts else int(number(s, 'id'))))
+                                   min(255, int(number(s, 'lightlevel', 160))), 0x2000 if s.get('swim') else int(s.get('doomspecial', 0)), scripts.sector(s, inside.get(k)) if scripts else int(number(s, 'id'))))
         kept, sectors = simpler(kept, sectors)
         if scripts:
             scripts.end(T, {t.get('arg0') for t in L + T if t.get('special') == '71'})
@@ -743,6 +799,12 @@ def main():
         sprite, to, picture = new.split(':')
         change[int(old)] = int(to)
         sprites += [(sprite + n[4:], b) for n, b in own[0] if n[:4] == picture]
+    shown = json.loads(dict(own[0]).get('ZINFO', b'{}')).get('shown', {})      # tools/udmf_areas.py: {type: [the type that it becomes, its sprite]}
+    for old, (new, name) in shown.items():
+        change[int(old)] = new
+        p = arts[0].png(dict(own[0])[name])
+        b = p.patch()
+        sprites.append((name, struct.pack('<4h', p.w, p.h, p.w // 2, p.h) + b[8:]))
     if a.game:      # its sprites, sounds, menus and status bar in place of the base's
         lumps = dict(game)
         w, h = struct.unpack_from('<hh', lumps['STBAR'])
@@ -791,8 +853,9 @@ def main():
     replaced = {n for n, b_ in new_flats if of_base.flats.get(n) != b_}
     for name, data in base:
         if re.fullmatch(r'E\dM\d', name):
-            if name[:3] == 'E1M' and int(name[3]) <= len(levels):
-                out += [(name, b'')] + list(zip(MAPLUMPS, levels[int(name[3]) - 1][0]))
+            if name == 'E1M1':
+                for n, (level_lumps, _) in enumerate(levels):
+                    out += [(f'E{n // 9 + 1}M{n % 9 + 1}', b'')] + list(zip(MAPLUMPS, level_lumps))
             skip = 10
             continue
         if skip:
@@ -813,7 +876,7 @@ def main():
 
     report['wall pictures'], report['flats'] = len(walls), len(new_flats)
     for n, (_, size) in enumerate(levels):
-        print(f'E1M{n + 1}: {size}')
+        print(f'part {n + 1}: {size}')
     print('not found, a plain picture instead:', *missing or ['none'])
     for k, n in sorted(report.items()):
         print(f'  {k}: {n}')

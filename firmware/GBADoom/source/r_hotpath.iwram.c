@@ -2466,11 +2466,11 @@ static R_BSP_OPT bool R_CheckOpenings(const int start)
 #endif
 
 #ifdef RANGECHECK
-    if(need > MAXOPENINGS)
+    if(need > _g->most_openings)
         I_Error("Openings overflow. Need = %d", need);
 #endif
 
-    return need <= MAXOPENINGS;
+    return need <= _g->most_openings;
 }
 
 //Exactly a / n (truncated, like FixedDiv(a, n << FRACBITS)) for

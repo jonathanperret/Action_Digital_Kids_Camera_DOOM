@@ -331,6 +331,13 @@ void P_FreeLevelData()
 
 static int loaded_map;
 
+#if DOOM_ONE_MAP    /* Changed for the JT5295 port: the parts of a map are E1M1 to E1M9, then E2M1 and so on */
+#define TITLE_MAP 32
+#define MAP_NAME(name, episode, map) lsnprintf(name, sizeof(name), "E%dM%d", 1 + (map - 1) / 9, 1 + (map - 1) % 9)
+#else
+#define MAP_NAME(name, episode, map) lsnprintf(name, sizeof(name), "E%dM%d", episode, map)
+#endif
+
 #if DOOM_ONE_MAP    /* Changed for the JT5295 port: the title and its music are loaded in place of the map, tools/pack_map.py --title */
 void P_LoadTitle(void)
 {
@@ -339,7 +346,7 @@ void P_LoadTitle(void)
     S_StopMusic();
     plat_sound_stop();
     P_FreeLevelData();
-    plat_load_map(8);
+    plat_load_map(TITLE_MAP);
     loaded_map = 0;
 }
 #endif
@@ -373,7 +380,7 @@ void P_SetupLevel(int episode, int map)
         P_FreeLevelData();
         plat_load_map(map);
         loaded_map = map;
-        lsnprintf(lumpname, sizeof(lumpname), "E%dM%d", episode, map);
+        MAP_NAME(lumpname, episode, map);
         R_LoadMapColumns(lumpname);
     }
 
@@ -399,7 +406,7 @@ void P_SetupLevel(int episode, int map)
     }
     else
     {
-        lsnprintf(lumpname, sizeof(lumpname), "E%dM%d", episode, map);  // killough 1/24/98: simplify
+        MAP_NAME(lumpname, episode, map);  // killough 1/24/98: simplify
     }
 
     lumpnum = W_GetNumForName(lumpname);

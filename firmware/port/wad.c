@@ -31,6 +31,9 @@ struct group { uint32_t sector, sectors, maps, crc; };
 struct lump  { char name[8]; uint32_t size, place; };       /* place: group << 24 | offset */
 struct entry { int32_t position, size; char name[8]; };     /* of an ordinary WAD */
 
+/* What the map leaves free is for the views that need much of it (GBADoom/source/r_main.c). */
+void R_RoomForOpenings(short *at, int count);
+
 /* None of it is cleared at the start: it is filled before it is read. */
 static unsigned char wad[WAD_ROOM] __attribute__((section(".noinit"), aligned(32)));
 static unsigned char tables[TABLE_ROOM] __attribute__((section(".noinit"), aligned(32)));
@@ -141,7 +144,9 @@ static int read_map(int map, uint32_t *bytes)
     int e = open_file();
     if (e) return e;
     const int32_t end = read_groups(1u << (map - 1), 0, always_end, bytes);
-    return end < 0 ? end : 0;
+    if (end < 0) return end;
+    R_RoomForOpenings((short *)(wad + end), (int)((WAD_ROOM - (uint32_t)end) / sizeof(short)));
+    return 0;
 }
 
 /* After an error: says so, and gives time to put a card in. POWER goes on working. */

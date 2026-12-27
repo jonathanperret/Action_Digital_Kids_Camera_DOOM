@@ -661,7 +661,9 @@ visplane_t **freehead;     // killough
 //
 drawseg_t drawsegs[MAXDRAWSEGS];
 
-short openings[MAXOPENINGS];
+short openings_table[MAXOPENINGS];
+short *openings;        // this table, or what the map leaves free in the buffer of the game data if that is larger
+int most_openings;
 short* lastopening;
 
 
