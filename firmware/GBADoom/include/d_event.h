@@ -71,6 +71,7 @@ typedef enum
   ga_completed,
   ga_victory,
   ga_worlddone,
+  ga_travel,       /* Changed for the JT5295 port: to the other map of a big one, with everything as it is */
 } gameaction_t;
 
 

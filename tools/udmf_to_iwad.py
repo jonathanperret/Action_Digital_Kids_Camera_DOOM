@@ -207,7 +207,8 @@ def number(block, key, default=0):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    for name in 'map', 'base', 'out':
+    ap.add_argument('--map', action='append', required=True, help='given again: E1M2 and so on')
+    for name in 'base', 'out':
         ap.add_argument('--' + name, required=True)
     ap.add_argument('--art', action='append', default=[], help='a WAD with more walls and flats; may be given again')
     ap.add_argument('--thing', action='append', default=[], help='FROM=SPRITE:TO:OWN: things of type FROM become TO, whose sprite SPRITE gets the picture OWN')
@@ -215,11 +216,9 @@ def main():
     ap.add_argument('--shortest', type=float, default=0, help='join the ends of lines shorter than this')
     a = ap.parse_args()
 
-    own, base = read_wad(a.map), read_wad(a.base)
+    own, base = [read_wad(m) for m in a.map], read_wad(a.base)
     palette = dict(base)['PLAYPAL'][:768]
-    arts = [Art(w, palette) for w in (own, base, *map(read_wad, a.art))]
-    m = parse(dict(own)['TEXTMAP'].decode('latin1'))
-    V, L, S, C, T = (m[k] for k in ('vertex', 'linedef', 'sidedef', 'sector', 'thing'))
+    arts = [Art(w, palette) for w in (*own, base, *map(read_wad, a.art))]
 
     # ---- pictures, made when first asked for
     walls, flats, missing, cache = {}, {}, [], {}
@@ -274,170 +273,189 @@ def main():
             flats[key] = f'Y{len(flats):04}', (Picture(64, 64, list(raw)) if raw else find(name)[0]).flat(quarters)
         return flats[key][0]
 
-    # ---- vertices: whole units, equal ones joined
-    place = [(round(number(v, 'x')), round(number(v, 'y'))) for v in V]
-    joined = {}
+    def level(m):
+        """The lumps of a map, and its size."""
+        V, L, S, C, T = (m[k] for k in ('vertex', 'linedef', 'sidedef', 'sector', 'thing'))
 
-    def root(p):
-        while p in joined:
-            p = joined[p]
-        return p
-    if a.shortest:
+        # ---- vertices: whole units, equal ones joined
+        place = [(round(number(v, 'x')), round(number(v, 'y'))) for v in V]
+        joined = {}
+
+        def root(p):
+            while p in joined:
+                p = joined[p]
+            return p
+        if a.shortest:
+            for l in L:
+                p, q = (root(place[int(l[k])]) for k in ('v1', 'v2'))
+                if p != q and (p[0] - q[0]) ** 2 + (p[1] - q[1]) ** 2 < a.shortest ** 2:
+                    joined[q] = p
+        points, lines = {}, []
+        sectors_of = lambda l: [int(S[int(l[k])]['sector']) for k in ('sidefront', 'sideback') if k in l]
         for l in L:
             p, q = (root(place[int(l[k])]) for k in ('v1', 'v2'))
-            if p != q and (p[0] - q[0]) ** 2 + (p[1] - q[1]) ** 2 < a.shortest ** 2:
-                joined[q] = p
-    points, lines = {}, []
-    sectors_of = lambda l: [int(S[int(l[k])]['sector']) for k in ('sidefront', 'sideback') if k in l]
-    for l in L:
-        p, q = (root(place[int(l[k])]) for k in ('v1', 'v2'))
-        if p == q:
-            report['lines of no length left out'] += 1
-            continue
-        lines.append((l, p, q))
-    doubles = collections.Counter(frozenset((p, q)) for _, p, q in lines)
-    report['lines on top of another'] = sum(n - 1 for n in doubles.values())
+            if p == q:
+                report['lines of no length left out'] += 1
+                continue
+            lines.append((l, p, q))
+        doubles = collections.Counter(frozenset((p, q)) for _, p, q in lines)
+        report['lines on top of another'] = sum(n - 1 for n in doubles.values())
 
-    # ---- sides
-    def side(_, l, front):
-        block = S[int(l['sidefront' if front else 'sideback'])]
-        here = C[int(block['sector'])]
-        there = C[int(S[int(l['sideback' if front else 'sidefront'])]['sector'])] if 'sideback' in l else None
-        hf, hc = number(here, 'heightfloor'), number(here, 'heightceiling')
-        size = {}
-        if there is None:
-            size['mid'] = 0 if l.get('special') == '9' else hc - hf
-        else:
-            of, oc = number(there, 'heightfloor'), number(there, 'heightceiling')
-            sky = here['textureceiling'].upper() == there['textureceiling'].upper() == 'F_SKY1'
-            size = {'top': 0 if sky else hc - oc, 'bottom': of - hf, 'mid': min(hc, oc) - max(hf, of)}
-        names, offsets = {}, {}
-        for part, key in (('top', 'texturetop'), ('bottom', 'texturebottom'), ('mid', 'texturemiddle')):
-            name = block.get(key, '-')
-            if part == 'mid' and there is not None and name != '-' and number(l, 'alpha', 1) < 1:
-                clear = number(l, 'alpha', 1) < a.clear
-                report['translucent sides ' + ('left out' if clear else 'made opaque')] += 1
-                name = '-' if clear else name
-            names[part] = name.upper() or '-'
-            offsets[part] = tuple(round(number(block, f'offset{c}') + number(block, f'offset{c}_{part}')) for c in 'xy')
-            if names[part] == '-' and part != 'mid' and there and size.get(part, 0) > 0:
-                # A step without a wall: a slope that is not here, or zdoom's own filling. The engine would draw nothing, so the plane's picture goes there.
-                filling = there['texturefloor' if part == 'bottom' else 'textureceiling'].upper()
-                if filling != 'F_SKY1':
-                    names[part] = filling
-                    report['steps without a wall, given the plane\'s picture'] += 1
-            if l.get('special') == '9' and there is None:
-                names[part] = '-'
-            if names[part] == '-':
-                size[part] = 0
-            elif size.get(part, 0) <= 0 and not number(here, 'id') and not (there and number(there, 'id')):
-                names[part] = '-'       # never seen: neither sector moves
-        seen = [p for p in ('mid', 'top', 'bottom') if size.get(p, 0) > 0]
-        best = max(seen, key=lambda p: size[p], default=None) or next((p for p in names if names[p] != '-'), 'mid')
-        if len({offsets[p] for p in seen}) > 1:
-            report['sides whose parts had different offsets'] += 1
-        if 'light' in block:
-            report['sides with their own light'] += 1
-        x, y = offsets[best] if any(n != '-' for n in names.values()) else (0, 0)
-        x = (x + 32768) % 65536 - 32768
-        return [x, y, names['top'], names['bottom'], names['mid'], int(block['sector'])]
+        # ---- sides
+        def side(_, l, front):
+            block = S[int(l['sidefront' if front else 'sideback'])]
+            here = C[int(block['sector'])]
+            there = C[int(S[int(l['sideback' if front else 'sidefront'])]['sector'])] if 'sideback' in l else None
+            hf, hc = number(here, 'heightfloor'), number(here, 'heightceiling')
+            size = {}
+            if there is None:
+                size['mid'] = 0 if l.get('special') == '9' else hc - hf
+            else:
+                of, oc = number(there, 'heightfloor'), number(there, 'heightceiling')
+                sky = here['textureceiling'].upper() == there['textureceiling'].upper() == 'F_SKY1'
+                size = {'top': 0 if sky else hc - oc, 'bottom': of - hf, 'mid': min(hc, oc) - max(hf, of)}
+            names, offsets = {}, {}
+            for part, key in (('top', 'texturetop'), ('bottom', 'texturebottom'), ('mid', 'texturemiddle')):
+                name = block.get(key, '-')
+                if part == 'mid' and there is not None and name != '-' and number(l, 'alpha', 1) < 1:
+                    clear = number(l, 'alpha', 1) < a.clear
+                    report['translucent sides ' + ('left out' if clear else 'made opaque')] += 1
+                    name = '-' if clear else name
+                names[part] = name.upper() or '-'
+                offsets[part] = tuple(round(number(block, f'offset{c}') + number(block, f'offset{c}_{part}')) for c in 'xy')
+                if names[part] == '-' and part != 'mid' and there and size.get(part, 0) > 0:
+                    # A step without a wall: a slope that is not here, or zdoom's own filling. The engine would draw nothing, so the plane's picture goes there.
+                    filling = there['texturefloor' if part == 'bottom' else 'textureceiling'].upper()
+                    if filling != 'F_SKY1':
+                        names[part] = filling
+                        report['steps without a wall, given the plane\'s picture'] += 1
+                if l.get('special') == '9' and there is None:
+                    names[part] = '-'
+                if names[part] == '-':
+                    size[part] = 0
+                elif size.get(part, 0) <= 0 and not number(here, 'id') and not (there and number(there, 'id')):
+                    names[part] = '-'       # never seen: neither sector moves
+            seen = [p for p in ('mid', 'top', 'bottom') if size.get(p, 0) > 0]
+            best = max(seen, key=lambda p: size[p], default=None) or next((p for p in names if names[p] != '-'), 'mid')
+            if len({offsets[p] for p in seen}) > 1:
+                report['sides whose parts had different offsets'] += 1
+            if 'light' in block:
+                report['sides with their own light'] += 1
+            x, y = offsets[best] if any(n != '-' for n in names.values()) else (0, 0)
+            x = (x + 32768) % 65536 - 32768
+            return [x, y, names['top'], names['bottom'], names['mid'], int(block['sector'])]
 
-    # ---- lines
-    used = {int(number(s, 'id')) for s in C}
-    pair, next_tag = {}, max(used | {20000}) + 1
-    for l in L:             # line to line teleporters: Doom's have one number for both ends
-        if l.get('special') == '215':
-            ends = frozenset((l.get('id'), l.get('arg1')))
-            if ends not in pair:
-                pair[ends], next_tag = next_tag, next_tag + 1
-    portal, ends = {}, collections.Counter()
-    for l in L:
-        if l.get('special') == '156' and 'sideback' in l and l.get('arg2', '0') != '0':
-            ends[tuple(sorted((l.get('id', '0'), l.get('arg0', '0'))))] += 1
-    for k, n in ends.items():
-        if n == 2:
-            portal[k], next_tag = next_tag, next_tag + 1
-        else:
-            report['portals that are not a pair of lines left out'] += n
-    report['portals'] = len(portal)
-    upper, opened = {}, set()       # Sector_SetPortal(tag, 0, 1): ceilings open to what is above them, a part of the map that is elsewhere
-    for l in L:
-        if l.get('special') == '57' and l.get('arg1', '0') == '0' and l.get('arg2', '0') == '1':
-            upper.setdefault(l['arg0'], {})[l.get('arg3', '0')] = l
-    upper = {k: v for k, v in upper.items() if len(v) == 2}
-    if len(upper) > 1:
-        sys.exit('more than one upper part')
-    opened = set(upper)
-    kept = []
-    for l, p, q in lines:
-        two = 'sideback' in l
-        flags = sum(bit for bit, keys in ((1, ('blocking', 'blockeverything')), (2, ('blockmonsters',)), (8, ('dontpegtop',)), (16, ('dontpegbottom',)),
-                                          (32, ('secret',)), (128, ('dontdraw',))) if any(l.get(k) == 'true' for k in keys)) | 4 * two
-        special, tag = 0, 0
-        kind = int(l.get('special', 0))
-        arg = [int(number(l, f'arg{i}')) for i in range(5)]
-        if kind == 12:      # Door_Raise(tag, speed, delay): SR, the fast one
-            special, tag = 114, arg[0]
-        elif kind == 62:    # Plat_DownWaitUpStay(tag, speed, delay): SR, the fast one
-            special, tag = 123, arg[0]
-            report['lifts that no longer need a key'] += 'locknumber' in l
-        elif kind == 243:   # Exit_Normal
-            special = 52
-        elif kind == 156 and tuple(sorted((l.get('id'), l.get('arg0')))) in portal:     # Line_SetPortal, of two lines that show each other
-            special, tag = 244, portal[tuple(sorted((l.get('id'), l.get('arg0'))))]
-        elif kind == 57 and l.get('arg0') in opened and any(l is m for m in upper[l['arg0']].values()):     # GBADoom of this fork: 300 here, 301 up there
-            special = 300 + arg[3]
-        elif kind == 9 and not two:
-            special = 302
-        elif kind == 215:   # Teleport_Line(own number, the other's, reversed): Boom's silent one
-            special, tag = 263 if arg[2] else 244, pair[frozenset((l.get('id'), l.get('arg1')))]
-        elif kind:
-            report[{9: 'Line_Horizon', 182: 'Line_Mirror', 209: 'Transfer_Heights'}.get(kind, f'special {kind}') + ' left out'] += 1
-        kept.append([p, q, flags, special, tag, *(side(None, l, k == 0) for k in range(1 + two))])
+        # ---- lines
+        used = {int(number(s, 'id')) for s in C}
+        pair, next_tag = {}, max(used | {20000}) + 1
+        for l in L:             # line to line teleporters: Doom's have one number for both ends
+            if l.get('special') == '215':
+                ends = frozenset((l.get('id'), l.get('arg1')))
+                if ends not in pair:
+                    pair[ends], next_tag = next_tag, next_tag + 1
+        portal, ends, oneway = {}, collections.Counter(), {}
+        for l in L:
+            if l.get('special') == '156' and 'sideback' in l and l.get('arg2', '0') != '0':
+                ends[tuple(sorted((l.get('id', '0'), l.get('arg0', '0'))))] += 1
+        for k, n in ends.items():
+            if n == 2:
+                portal[k], next_tag = next_tag, next_tag + 1
+                continue
+            source = next(l for l in L if l.get('special') == '156' and tuple(sorted((l.get('id', '0'), l.get('arg0', '0')))) == k)
+            target = [l for l in L if l.get('id') == source.get('arg0', '0') != '0' and 'sideback' in l]
+            if len(target) == 1 and 'special' not in target[0]:
+                oneway[id(source)] = oneway[id(target[0])] = next_tag
+                next_tag += 1
+                report['portals that one can only go through one way'] += 1
+            else:
+                report['portals that are not a pair of lines left out'] += n
+        report['portals'] = len(portal)
+        upper, opened = {}, set()       # Sector_SetPortal(tag, 0, 1): ceilings open to what is above them, a part of the map that is elsewhere
+        for l in L:
+            if l.get('special') == '57' and l.get('arg1', '0') == '0' and l.get('arg2', '0') == '1':
+                upper.setdefault(l['arg0'], {})[l.get('arg3', '0')] = l
+        upper = {k: v for k, v in upper.items() if len(v) == 2}
+        if len(upper) > 1:
+            sys.exit('more than one upper part')
+        opened = set(upper)
+        kept = []
+        for l, p, q in lines:
+            two = 'sideback' in l
+            flags = sum(bit for bit, keys in ((1, ('blocking', 'blockeverything')), (2, ('blockmonsters',)), (8, ('dontpegtop',)), (16, ('dontpegbottom',)),
+                                              (32, ('secret',)), (128, ('dontdraw',))) if any(l.get(k) == 'true' for k in keys)) | 4 * two
+            special, tag = 0, 0
+            kind = int(l.get('special', 0))
+            arg = [int(number(l, f'arg{i}')) for i in range(5)]
+            if kind == 12:      # Door_Raise(tag, speed, delay): SR, the fast one
+                special, tag = 114, arg[0]
+            elif kind == 62:    # Plat_DownWaitUpStay(tag, speed, delay): SR, the fast one
+                special, tag = 123, arg[0]
+                report['lifts that no longer need a key'] += 'locknumber' in l
+            elif kind == 243:   # Exit_Normal
+                special = 52
+            elif kind == 156 and tuple(sorted((l.get('id', '0'), l.get('arg0', '0')))) in portal:     # Line_SetPortal, of two lines that show each other
+                special, tag = 244, portal[tuple(sorted((l.get('id', '0'), l.get('arg0', '0'))))]
+            elif id(l) in oneway:
+                special, tag = 244 if kind else 0, oneway[id(l)]
+            elif kind == 57 and l.get('arg0') in opened and any(l is m for m in upper[l['arg0']].values()):     # GBADoom of this fork: 300 here, 301 up there
+                special = 300 + arg[3]
+            elif kind == 9 and not two:
+                special = 302
+            elif kind in range(1303, 1308):  # tools/udmf_areas.py --stairs
+                special, tag = kind - 1000, arg[0]
+            elif kind == 215:   # Teleport_Line(own number, the other's, reversed): Boom's silent one
+                special, tag = 263 if arg[2] else 244, pair[frozenset((l.get('id'), l.get('arg1')))]
+            elif kind:
+                report[{9: 'Line_Horizon', 182: 'Line_Mirror', 209: 'Transfer_Heights'}.get(kind, f'special {kind}') + ' left out'] += 1
+            kept.append([p, q, flags, special, tag, *(side(None, l, k == 0) for k in range(1 + two))])
 
-    # ---- sectors and things
-    sectors = []
-    for s in C:
-        names = []
-        for plane in 'floor', 'ceiling':
-            names.append(flat(s['texture' + plane], number(s, 'rotation' + plane)).encode())
-            if number(s, 'xpanning' + plane) % 64 or number(s, 'ypanning' + plane) % 64:
-                report['planes that were shifted'] += 1
-            if number(s, 'xscale' + plane, 1) != 1 or number(s, 'yscale' + plane, 1) != 1:
-                report['planes that were scaled'] += 1
-            if number(s, 'light' + plane):
-                report['planes with their own light'] += 1
-        if opened & {s.get('id'), *s.get('moreids', '').strip('"').split()}:
-            names[1] = b'F_UPPER'
-            flats['F_UPPER'] = bytes(4096)      # never drawn: the engine knows it by its name
-            report['ceilings open to what is above'] += 1
-        sectors.append(struct.pack('<hh8s8shHH', int(number(s, 'heightfloor')), int(number(s, 'heightceiling')), *names,
-                               min(255, int(number(s, 'lightlevel', 160))), 0, int(number(s, 'id'))))
-    kept, sectors = simpler(kept, sectors)
+        # ---- sectors and things
+        sectors = []
+        for s in C:
+            names = []
+            for plane in 'floor', 'ceiling':
+                names.append(flat(s['texture' + plane], number(s, 'rotation' + plane)).encode())
+                if number(s, 'xpanning' + plane) % 64 or number(s, 'ypanning' + plane) % 64:
+                    report['planes that were shifted'] += 1
+                if number(s, 'xscale' + plane, 1) != 1 or number(s, 'yscale' + plane, 1) != 1:
+                    report['planes that were scaled'] += 1
+                if number(s, 'light' + plane):
+                    report['planes with their own light'] += 1
+            if opened & {s.get('id'), *s.get('moreids', '').strip('"').split()}:
+                names[1] = b'F_UPPER'
+                flats['F_UPPER'] = bytes(4096)      # never drawn: the engine knows it by its name
+                report['ceilings open to what is above'] += 1
+            sectors.append(struct.pack('<hh8s8shHH', int(number(s, 'heightfloor')), int(number(s, 'heightceiling')), *names,
+                                   min(255, int(number(s, 'lightlevel', 160))), 0, int(number(s, 'id'))))
+        kept, sectors = simpler(kept, sectors)
+        things = b''
+        for t in T:
+            on = lambda k: t.get(k) == 'true'
+            flags = (on('skill1') or on('skill2')) | on('skill3') << 1 | (on('skill4') or on('skill5')) << 2 | on('ambush') << 3 | (not on('single')) << 4
+            kind = int(t['type'])
+            things += struct.pack('<hhHHH', round(number(t, 'x')), round(number(t, 'y')), int(number(t, 'angle')) % 360, change.get(kind, kind), flags)
+        linedefs, sidedefs = b'', []
+        for p, q, flags, special, tag, *sides in kept:
+            nums = [0xffff, 0xffff]
+            for k, (x, y, top, bottom, mid, sector) in enumerate(sides):
+                nums[k] = len(sidedefs)
+                sidedefs.append(struct.pack('<hh8s8s8sH', x, y, wall(top, False).encode(), wall(bottom, False).encode(), wall(mid, len(sides) == 2).encode(), sector))
+            ends = [points.setdefault(v, len(points)) for v in (p, q)]
+            linedefs += struct.pack('<7H', *ends, flags, special, tag, *nums)
+        sector_count, sectors = len(sectors), b''.join(sectors)
+        vertexes = b''.join(struct.pack('<hh', *p) for p in points)
+        if max(len(sidedefs), len(linedefs) // 14, len(points)) >= 0xffff:
+            sys.exit('too many lines, sides or vertices')
+        size = f'{len(points)} vertices, {len(linedefs) // 14} lines, {len(sidedefs)} sides, {sector_count} sectors, {len(T)} things'
+        return (things, linedefs, b''.join(sidedefs), vertexes, b'', b'', b'', sectors, b'', b''), size
+
     change, sprites = {}, []
     for t in a.thing:
         old, new = t.split('=')
         sprite, to, picture = new.split(':')
         change[int(old)] = int(to)
-        sprites += [(sprite + n[4:], b) for n, b in own if n[:4] == picture]
-    things = b''
-    for t in T:
-        on = lambda k: t.get(k) == 'true'
-        flags = (on('skill1') or on('skill2')) | on('skill3') << 1 | (on('skill4') or on('skill5')) << 2 | on('ambush') << 3 | (not on('single')) << 4
-        kind = int(t['type'])
-        things += struct.pack('<hhHHH', round(number(t, 'x')), round(number(t, 'y')), int(number(t, 'angle')) % 360, change.get(kind, kind), flags)
-    linedefs, sidedefs = b'', []
-    for p, q, flags, special, tag, *sides in kept:
-        nums = [0xffff, 0xffff]
-        for k, (x, y, top, bottom, mid, sector) in enumerate(sides):
-            nums[k] = len(sidedefs)
-            sidedefs.append(struct.pack('<hh8s8s8sH', x, y, wall(top, False).encode(), wall(bottom, False).encode(), wall(mid, len(sides) == 2).encode(), sector))
-        ends = [points.setdefault(v, len(points)) for v in (p, q)]
-        linedefs += struct.pack('<7H', *ends, flags, special, tag, *nums)
-    sector_count, sectors = len(sectors), b''.join(sectors)
-    vertexes = b''.join(struct.pack('<hh', *p) for p in points)
-    if max(len(sidedefs), len(linedefs) // 14, len(points)) >= 0xffff:
-        sys.exit('too many lines, sides or vertices')
+        sprites += [(sprite + n[4:], b) for n, b in own[0] if n[:4] == picture]
+    levels = [level(parse(dict(o)['TEXTMAP'].decode('latin1'))) for o in own]
 
     # ---- the WAD: the base without its maps, with these pictures
     out, skip = [], 0
@@ -462,11 +480,11 @@ def main():
     for group in FLAT_GROUPS:       # a whole animation, in order
         if any(n in group for n, _ in new_flats):
             new_flats = [f for f in new_flats if f[0] not in group] + [(n, next(x.flats[n] for x in arts if n in x.flats)) for n in group]
-    replaced = {n for n, _ in new_flats if n not in arts[1].flats}
+    replaced = {n for n, _ in new_flats if n not in arts[len(own)].flats}
     for name, data in base:
         if re.fullmatch(r'E\dM\d', name):
-            if name == 'E1M1':
-                out += [(name, b'')] + [(n, d) for n, d in zip(MAPLUMPS, (things, linedefs, b''.join(sidedefs), vertexes, b'', b'', b'', sectors, b'', b''))]
+            if name[:3] == 'E1M' and int(name[3]) <= len(levels):
+                out += [(name, b'')] + list(zip(MAPLUMPS, levels[int(name[3]) - 1][0]))
             skip = 10
             continue
         if skip:
@@ -482,7 +500,8 @@ def main():
     write_wad(a.out, out)
 
     report['wall pictures'], report['flats'] = len(walls), len(new_flats)
-    print(f'{a.out}: {len(points)} vertices, {len(linedefs) // 14} lines, {len(sidedefs)} sides, {sector_count} sectors, {len(T)} things')
+    for n, (_, size) in enumerate(levels):
+        print(f'E1M{n + 1}: {size}')
     print('not found, a plain picture instead:', *missing or ['none'])
     for k, n in sorted(report.items()):
         print(f'  {k}: {n}')

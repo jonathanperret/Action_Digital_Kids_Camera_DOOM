@@ -59,6 +59,7 @@
 #include "p_map.h"
 #include "s_sound.h"
 #include "dstrings.h"
+#include "m_bbox.h"
 #include "r_data.h"
 #include "r_sky.h"
 #include "p_inter.h"
@@ -434,6 +435,88 @@ bool G_Responder (event_t* ev)
     return false;
 }
 
+/*
+ * Changed for the JT5295 port: a map too big for the memory is in parts, each a map of its own (tools/udmf_areas.py --stairs). Two parts that meet both have the
+ * whole of the stairs between them. A line of type 303 there leads to the other part: its tag is the map << 12 | 1 << 11 if one goes there upwards | a number
+ * that a line in that map has too, at the same place on the stairs. Heights are the same in both. Type 305 is Boom's silent teleporter from line to line (244),
+ * from its front, to a line 306 of another part: the height above the floor stays the same. What was killed or taken stays so, by the numbers of the things.
+ */
+#define PARTS       8
+#define MAP_THINGS  512
+static unsigned char gone[PARTS][MAP_THINGS / 8], spawned[MAP_THINGS / 8];
+static struct { short map, number, x, y; bool above; } travel;
+
+bool G_ThingGone(int map, int thing)
+{
+    return map <= PARTS && thing < MAP_THINGS && gone[map - 1][thing / 8] >> (thing % 8) & 1;
+}
+
+void G_ThingsStart(void) { memset(spawned, 0, sizeof spawned); }
+void G_ThingSpawned(int thing) { if (thing < MAP_THINGS) spawned[thing / 8] |= 1 << thing % 8; }
+
+void G_Travel(const line_t *line, int side)
+{
+    const fixed_t front = LN_FRONTSECTOR(line)->floorheight, back = LN_BACKSECTOR(line)->floorheight;
+    const bool up = side ? front > back : back > front;
+
+    if (_g->gameaction != ga_nothing || _g->player.playerstate != PST_LIVE || (line->const_special == 303 ? up != (line->tag >> 11 & 1) : side)) return;
+    travel.map = line->tag >> 12;
+    travel.number = line->tag & 0x7ff;
+    travel.x = line->bbox[BOXLEFT];
+    travel.y = line->bbox[BOXBOTTOM];
+    travel.above = line->const_special != 303;
+    _g->gameaction = ga_travel;
+}
+
+static void G_DoTravel(void)
+{
+    const player_t player = _g->player;
+    const mobj_t body = *player.mo;
+    const int leveltime = _g->leveltime, map = _g->gamemap;
+
+    if (map <= PARTS)
+    {
+        for (unsigned i = 0; i < sizeof spawned; i++) gone[map - 1][i] |= spawned[i];
+        for (int i = 0; i < _g->numsectors; i++)
+            for (const mobj_t *m = _g->sectors[i].thinglist; m; m = m->snext)
+                if (m->map_thing && m->map_thing <= MAP_THINGS && !(m->flags & MF_CORPSE) && (m->health > 0 || !(m->flags & MF_SHOOTABLE)))
+                    gone[map - 1][(m->map_thing - 1) / 8] &= ~(1 << (m->map_thing - 1) % 8);
+    }
+
+    _g->gameaction = ga_nothing;
+    _g->gamemap = travel.map;
+    P_SetupLevel(_g->gameepisode, _g->gamemap);
+    _g->leveltime = leveltime;
+
+    mobj_t *mo = _g->player.mo;
+    _g->player = player;
+    _g->player.mo = mo;
+    _g->player.attacker = NULL;
+    mo->angle = body.angle;
+    mo->flags = body.flags;
+    mo->health = body.health;
+    mo->reactiontime = body.reactiontime;
+
+    for (int i = 0; i < _g->numlines; i++)
+    {
+        const line_t *l = &_g->lines[i];
+        if (l->const_special >= 303 && l->const_special <= 306 && (l->tag & 0x7ff) == travel.number)
+        {
+            P_TeleportMove(mo, body.x + ((l->bbox[BOXLEFT] - travel.x) << FRACBITS), body.y + ((l->bbox[BOXBOTTOM] - travel.y) << FRACBITS), true);
+            break;
+        }
+    }
+    mo->z = travel.above ? mo->floorz + body.z - body.floorz : body.z > mo->floorz ? body.z : mo->floorz;
+    _g->player.viewz += mo->z - body.z;
+    mo->momx = body.momx;
+    mo->momy = body.momy;
+    mo->momz = body.momz;
+    int left = 0;
+    for (int i = 0; i < MAP_THINGS; i++) left += G_ThingGone(map, i);
+    printf("travel: map %d to %d, things gone or unused there %d, at %d %d %d, floor %d\n", map, _g->gamemap, left, mo->x >> FRACBITS, mo->y >> FRACBITS, mo->z >> FRACBITS, mo->floorz >> FRACBITS);
+}
+
+
 //
 // G_Ticker
 // Make ticcmd_ts for the players.
@@ -474,6 +557,9 @@ void G_Ticker (void)
             break;
         case ga_victory:
             F_StartFinale ();
+            break;
+        case ga_travel:
+            G_DoTravel();
             break;
         case ga_worlddone:
             G_DoWorldDone ();
@@ -613,6 +699,10 @@ void G_PlayerReborn ()
 
 void G_DoReborn ()
 {
+#if DOOM_ONE_MAP    /* from the start of all its parts */
+    _g->gamemap = 1;
+    memset(gone, 0, sizeof gone);
+#endif
     _g->gameaction = ga_loadlevel;      // reload the level from scratch
 }
 
@@ -1073,6 +1163,7 @@ void G_InitNew(skill_t skill, int episode, int map)
     _g->gameskill = skill;
 
     _g->totalleveltimes = 0; // cph
+    memset(gone, 0, sizeof gone);
 
     G_DoLoadLevel ();
 }

@@ -189,6 +189,9 @@ typedef struct mobj_s
     // for nightmare respawn, so needs more than 8 bits.
     short               movecount;
 
+    /* Changed for the JT5295 port: 1 + the number of the map's thing that this is, 0 for others. */
+    unsigned short      map_thing;
+
     unsigned char       type;   // mobjtype_t
 
     // For movement checking. Whole map units, use P_RADIUS() for fixed_t.

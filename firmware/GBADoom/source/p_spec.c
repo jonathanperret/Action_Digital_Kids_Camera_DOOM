@@ -1917,6 +1917,12 @@ void P_CrossSpecialLine(const line_t *line, int side, mobj_t *thing)
             EV_DoElevator(line,elevateCurrent);
             break;
 
+        case 303:   /* Changed for the JT5295 port: in the middle of the stairs to the other map */
+        case 305:   /* a silent teleporter to there */
+        case 307:   /* and one that nothing comes back to */
+            if (P_MobjIsPlayer(thing)) G_Travel(line, side);
+            break;
+
         case 244: //jff 3/6/98 make fit within DCK's 256 linedef types
             // killough 2/16/98: WR silent teleporter (linedef-linedef kind)
             EV_SilentLineTeleport(line, side, thing, false);

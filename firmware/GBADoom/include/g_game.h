@@ -32,6 +32,7 @@
 #ifndef __G_GAME__
 #define __G_GAME__
 
+#include "r_defs.h"
 #include "doomdef.h"
 #include "d_event.h"
 #include "d_ticcmd.h"
@@ -52,6 +53,12 @@ void G_LoadGame(int slot); // killough 5/15/98
 void G_ForcedLoadGame(void);           // killough 5/15/98: forced loadgames
 void G_DoLoadGame(void);
 void G_SaveGame(int slot); // Called by M_Responder.
+/* Changed for the JT5295 port (g_game.c): a big map in parts. */
+void G_Travel(const line_t *line, int side);
+bool G_ThingGone(int map, int thing);
+void G_ThingsStart(void);
+void G_ThingSpawned(int thing);
+
 void G_ExitLevel(void);
 void G_SecretExitLevel(void);
 void G_WorldDone(void);

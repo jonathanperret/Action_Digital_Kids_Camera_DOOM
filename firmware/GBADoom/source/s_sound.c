@@ -162,6 +162,9 @@ void S_Start(void)
             else
                 mnum = spmus[_g->gamemap-1];
         }
+#if DOOM_ONE_MAP    /* Changed for the JT5295 port: the maps are parts of one. */
+    if (_g->idmusnum == -1) mnum = mus_e1m1;
+#endif
     S_ChangeMusic(mnum, true);
 }
 

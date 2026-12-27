@@ -2,11 +2,18 @@
 """Takes some of the separate areas of a big UDMF map out of a PK3, as a WAD for tools/udmf_to_iwad.py (its --map).
 
     python3 tools/udmf_areas.py big.pk3 house.wad --list
-    python3 tools/udmf_areas.py big.pk3 house.wad --areas 6,22 --out part.wad
+    python3 tools/udmf_areas.py big.pk3 house.wad --areas 6,22 [--stairs 16:2] [--teleports 18:3] --out part.wad
 
 An area is all that one can reach without a portal, a teleporter or a script. They are numbered from the one with the most lines. An area that
 shows above the ceilings of one of them (Sector_SetPortal) comes too, put beside them. The PK3's own pictures come
 with the map, at the size at which TEXTURES.txt shows them. (Needs PIL.)
+
+--stairs AREA:MAP: that area is below or above this one (Sector_SetPortal of type 6), and will be map MAP of the same file. The camera has one map in memory at a
+time, so both get the whole of the stairs between them, and the game goes from one map to the other in the middle: on lines 1303 here (1304: where one arrives),
+which have the same number in both maps.
+
+--teleports AREA:MAP,...: the silent teleporters from line to line (Teleport_Line) that lead to these areas go to those maps: lines 1305 (1307 if none comes back
+there).
 """
 import argparse
 import collections
@@ -25,12 +32,106 @@ def lumps_of(d):
         yield name.split(b'\0')[0].decode('latin1').upper(), d[p:p + size]
 
 
+def shared_stairs(L, S, C, place, area, want, other, to_map):
+    """Gives the stairs of these areas the steps and walls that they have in the area `other`, and the lines where the game goes there. Returns a place on them."""
+    ends = lambda l: (place[int(l['v1'])], place[int(l['v2'])])
+    names = lambda s: {s.get('id'), *s.get('moreids', '').strip('"').split()}
+    sides = lambda l: [k for k in ('sidefront', 'sideback') if k in l]
+    sector = lambda l, k: int(S[int(l[k])]['sector'])
+    number = lambda s, k: float(s.get(k, 0))
+    joints = [l for l in L if l.get('special') == '57' and l.get('arg1') == '6']
+    old_sides, old = [dict(s) for s in S], [dict(s) for s in C]
+    mine, theirs = [l for l in L if area(l) in want], {}
+    for l in L:
+        if area(l) == other:
+            theirs[ends(l)] = l, False
+            theirs[ends(l)[::-1]] = l, True
+
+    match, shift, plane = {}, None, None                # my sector: theirs
+    for l in joints:
+        if l.get('arg3', '0') != '0' or area(l) not in want:
+            continue
+        for m in joints:
+            if m.get('arg3', '0') == '1' and m['arg0'] == l['arg0'] and area(m) == other:
+                shift = tuple(q - p for p, q in zip(ends(l)[0], ends(m)[0]))
+                plane = ('floor', 'ceiling')[int(l.get('arg2', '0'))]
+                votes = collections.defaultdict(collections.Counter)
+                for k in mine:
+                    t = theirs.get(tuple((x + shift[0], y + shift[1]) for x, y in ends(k)))
+                    for side in sides(k) if t else ():
+                        if l['arg0'] in names(old[sector(k, side)]):
+                            facing = side if not t[1] else {'sidefront': 'sideback', 'sideback': 'sidefront'}[side]
+                            if facing in t[0]:
+                                votes[sector(k, side)][sector(t[0], facing)] += 1
+                match.update({s: v.most_common(1)[0][0] for s, v in votes.items()})
+    if not match:
+        raise SystemExit(f'no stairs to area {other}')
+    for s, t in match.items():
+        for key in 'height' + plane, 'texture' + plane, 'rotation' + plane:
+            C[s].pop(key, None)
+            if key in old[t]:
+                C[s][key] = old[t][key]
+
+    part = {'floor': 'texturebottom', 'ceiling': 'texturetop'}[plane]
+    used = collections.Counter(s['texturemiddle'] for l in L if area(l) == other and 'sideback' not in l and sector(l, 'sidefront') in match.values()
+                               for s in [old_sides[int(l['sidefront'])]] if 'texturemiddle' in s)
+    plain = used.most_common(1)[0][0]
+    filled = collections.Counter()
+    for l in mine:
+        if 'sideback' not in l or not any(sector(l, k) in match for k in sides(l)):
+            continue
+        t = theirs.get(tuple((x + shift[0], y + shift[1]) for x, y in ends(l)))
+        for k, back in (('sidefront', 'sideback'), ('sideback', 'sidefront')):
+            here, there = C[sector(l, k)], C[sector(l, back)]
+            step = number(there, 'heightfloor') - number(here, 'heightfloor') if plane == 'floor' else number(here, 'heightceiling') - number(there, 'heightceiling')
+            was = old[sector(l, k)], old[sector(l, back)]
+            if step <= 0 or here['height' + plane] == was[0].get('height' + plane) and there['height' + plane] == was[1].get('height' + plane):
+                continue
+            facing = k if not (t and t[1]) else back
+            wall = old_sides[int(t[0][facing])] if t and facing in t[0] else {}
+            picture = next((wall[p] for p in ((part, 'texturemiddle') if 'sideback' in (t[0] if t else ()) else ('texturemiddle', part)) if wall.get(p, '"-"') != '"-"'), None)
+            filled['as in the other area' if picture else 'with the commonest wall'] += 1
+            S[int(l[k])][part] = picture or plain
+
+    # The steps are the same in both areas: those at the middle of a flight are where the game changes maps.
+    lower = old if plane == 'ceiling' else C
+    steps = {}
+    for l in mine:
+        if 'sideback' in l and all(sector(l, k) in match for k in sides(l)):
+            t = theirs.get(tuple((x + shift[0], y + shift[1]) for x, y in ends(l)))
+            floors = sorted(number(lower[sector(l, k)], 'heightfloor') for k in sides(l))
+            if t and 0 < floors[1] - floors[0] <= 24:
+                below = ends(l) if plane == 'ceiling' else ends(t[0])
+                steps[tuple(sorted(below))] = l, floors
+    flights = []                    # steps that follow one another
+    for key, (l, floors) in sorted(steps.items(), key=lambda s: -s[1][1][1]):
+        for f in flights:
+            if f[-1][2][0] == floors[1] and max(abs(p - q) for a, b in zip(f[-1][0], key) for p, q in zip(a, b)) <= 32:
+                f.append((key, l, floors))
+                break
+        else:
+            flights.append([(key, l, floors)])
+    flights = sorted((f for f in flights if len(f) >= 6), key=lambda f: f[0][0])
+    where = None
+    for n, f in enumerate(flights):
+        for down, (key, l, floors) in ((1, f[len(f) * 3 // 5]), (0, f[len(f) * 2 // 5])):
+            leaves = down == (plane == 'floor')
+            l.update(special='1303' if leaves else '1304', arg0=str(to_map << 12 | (not down) << 11 | n * 2 + down + 1 if leaves else n * 2 + down + 1))
+            if not leaves:
+                where = tuple(str(sum(p) / 2) for p in zip(*ends(l)))
+            print(f'stairs {n}, {len(f)} steps: {"to map %d" % to_map if leaves else "arrives"} at {ends(l)}, floors {floors}')
+    print(f'{len(match)} sectors of stairs shared with area {other}; their walls:', dict(filled))
+    return where
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('pk3')
     ap.add_argument('wad', help='the WAD in it that has the map')
     ap.add_argument('--list', action='store_true')
     ap.add_argument('--areas', default='')
+    ap.add_argument('--stairs', help='AREA:MAP')
+    ap.add_argument('--teleports', help='AREA:MAP,...')
     ap.add_argument('--out')
     a = ap.parse_args()
     z = zipfile.ZipFile(a.pk3)
@@ -86,6 +187,24 @@ def main():
     else:
         extra = []
 
+    landing = shared_stairs(L, S, C, place, area, want, *map(int, a.stairs.split(':'))) if a.stairs else None
+    parts = dict(map(int, p.split(':')) for p in a.teleports.split(',')) if a.teleports else {}
+    number_of = lambda l: min(int(l['id']), int(l['arg1']) if l.get('special') == '215' else int(l['id']))      # the same for both of a pair
+    changed = []
+    for l in L if parts else ():
+        for m in L if l.get('special') == '215' and area(l) in want else ():
+            if m.get('id') == l['arg1'] and area(m) in parts:
+                back = m.get('special') == '215' and m['arg1'] == l.get('id')
+                if number_of(m) > 0x7ff:
+                    raise SystemExit(f'the number of the line is too high: {number_of(m)}')
+                changed.append((l, dict(special='1305' if back else '1307', arg0=str(parts[area(m)] << 12 | number_of(m)), arg1='0')))
+                if back:
+                    landing = landing or tuple(str(sum(p) / 2) for p in zip(place[int(l['v1'])], place[int(l['v2'])]))
+                break
+    for l, new in changed:
+        l.update(new)
+        print(f'teleporter to another map: {place[int(l["v1"])]} {place[int(l["v2"])]}, {new}')
+
     def inside(x, y):
         """Whether a point is in one of the areas: the side of the nearest line to its east."""
         best = None
@@ -97,6 +216,8 @@ def main():
                     best = at, ('sidefront' if by < ay else 'sideback') in l
         return bool(best and best[1])
     things = [t for t in T if inside(float(t['x']), float(t['y']))]
+    if landing and not any(t['type'] == '1' for t in things):
+        things.append(dict(type='1', x=landing[0], y=landing[1], angle='0', **{k: 'true' for k in ('skill1', 'skill2', 'skill3', 'skill4', 'skill5', 'single')}))
     lines += extra
 
     out, numbers = [], {k: {} for k in ('vertex', 'sidedef', 'sector')}

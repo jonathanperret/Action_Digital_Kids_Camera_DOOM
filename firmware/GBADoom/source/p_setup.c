@@ -156,11 +156,14 @@ static void P_LoadThings (int lump)
         _g->thingPool[i].type = MT_NOTHING;
     }
 
+    extern const mapthing_t *p_map_things;
+    p_map_things = data;
+    G_ThingsStart();
     for (i=0; i<numthings; i++)
     {
         const mapthing_t* mt = &data[i];
 
-        if (!P_IsDoomnumAllowed(mt->type))
+        if (!P_IsDoomnumAllowed(mt->type) || G_ThingGone(_g->gamemap, i))
             continue;
 
         // Do spawn all other stuff.
@@ -347,7 +350,9 @@ void P_SetupLevel(int episode, int map)
     {
         extern void plat_sound_stop(void), plat_load_map(int);
         S_Stop();
+#if !DOOM_ONE_MAP   /* parts of one map: the music goes on */
         if (map != loaded_map) S_StopMusic();
+#endif
         plat_sound_stop();
         P_FreeLevelData();
         plat_load_map(map);

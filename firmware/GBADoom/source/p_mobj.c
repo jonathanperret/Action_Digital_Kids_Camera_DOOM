@@ -918,11 +918,18 @@ void P_SpawnPlayer (const mapthing_t* mthing)
     x    = mthing->x << FRACBITS;
     y    = mthing->y << FRACBITS;
     z    = ONFLOORZ;
+#ifdef START_AT     /* a test that starts elsewhere: x, y, angle */
+    static const int start_at[] = { START_AT };
+    if (_g->gamemap == 1) x = start_at[0] << FRACBITS, y = start_at[1] << FRACBITS;
+#endif
     mobj = P_SpawnMobj (x,y,z, MT_PLAYER);
 
     // set color translations for player sprites
 
     mobj->angle      = ANG45 * (mthing->angle/45);
+#ifdef START_AT
+    if (_g->gamemap == 1) mobj->angle = ANG45 * (start_at[2] / 45);
+#endif
     mobj->health     = p->health;
 
     p->mo            = mobj;
@@ -982,6 +989,8 @@ bool P_IsDoomnumAllowed(int doomnum)
 // The fields of the mapthing should
 // already be in host byte order.
 //
+
+const mapthing_t *p_map_things;     /* the first one */
 
 void P_SpawnMapThing (const mapthing_t* mthing)
 {
@@ -1065,6 +1074,9 @@ void P_SpawnMapThing (const mapthing_t* mthing)
         z = ONFLOORZ;
 
     mobj = P_SpawnMobj (x,y,z, i);
+
+    mobj->map_thing = mthing - p_map_things + 1;
+    if (!(mobj->flags & MF_NOSECTOR)) G_ThingSpawned(mthing - p_map_things);     /* those can be found again */
 
     if (mobj->tics > 0)
         mobj->tics = 1 + (P_Random () % mobj->tics);
