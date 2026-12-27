@@ -138,8 +138,12 @@ def main():
     ap.add_argument('--sound-rate', type=int, default=0)
     ap.add_argument('--bare', action='store_true')
     ap.add_argument('--room', type=int, default=2532 * 1024, help='WAD_ROOM of firmware/port/wad.c')
+    ap.add_argument('--music', help='FILE.wad:LUMP, the music of the map in place of that of E1M1')
     a = ap.parse_args()
     lumps, raw, base = wad_trim.read_wad(a.converted), wad_trim.read_wad(a.raw), dict(wad_trim.read_wad(a.base))
+    if a.music:
+        wad, _, lump = a.music.rpartition(':')
+        base['D_E1M1'] = dict(wad_trim.read_wad(wad))[lump]
     engine = pack.tables(a.engine, dict(lumps))
     too_many = pack_all(a, lumps, raw, base, engine, 0)
     if too_many > 0:
