@@ -64,7 +64,7 @@
 #endif
 
 #ifndef MAXOPENINGS          /* once they are used up, the walls farther away are left out: a big map needs more */
-#define MAXOPENINGS (SCREENWIDTH*(DOOM_ONE_MAP ? 32 : 16))
+#define MAXOPENINGS (SCREENWIDTH*(DOOM_ONE_MAP ? 26 : 16))
 #endif
 
 #define MAXVISSPRITES 96
