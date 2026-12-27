@@ -32,6 +32,7 @@
  *
  *-----------------------------------------------------------------------------*/
 
+#include "p_zdoom.h"
 #include "r_main.h"
 #include "p_mobj.h"
 #include "p_maputl.h"
@@ -1245,7 +1246,7 @@ bool PTR_UseTraverse (intercept_t* in)
 
 
 
-    if (!LN_SPECIAL(in->d.line))
+    if (!LN_SPECIAL(in->d.line) || !Z_LineUsable(in->d.line))
     {
         P_LineOpening (in->d.line);
         if (_g->openrange <= 0)

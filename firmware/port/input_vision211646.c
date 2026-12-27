@@ -135,6 +135,28 @@ void I_ProcessKeyEvents(void)
         }
     }
 #endif
+#ifdef ROUTE     /* a test that plays by itself: steps of { what, a, b, c, d }; 'T' to map a at b, c, angle d; 'W' forward and 'B' backward for a tics; 'U' the use key; 'D' waits a tics */
+    {
+        static const short route[][5] = { ROUTE };
+        static int step, since = -1, last;
+        const int now = _g->gamestate == GS_LEVEL ? _g->leveltime : 0;
+        if (now > 35 && step < (int)(sizeof route / sizeof *route) && now != last)
+        {
+            const short *r = route[step];
+            last = now;
+            if (since < 0)
+            {
+                since = now;
+                printf("route: step %d, %c %d %d %d %d; map %d, at %d %d %d, health %d%s%s\n", step, r[0], r[1], r[2], r[3], r[4], _g->gamemap, _g->player.mo->x >> 16,
+                       _g->player.mo->y >> 16, _g->player.mo->z >> 16, _g->player.health, _g->player.message ? ", " : "", _g->player.message ? _g->player.message : "");
+                if (r[0] == 'T') G_TravelTo(r[1], r[2], r[3], r[4]);
+            }
+            if (now - since >= (r[0] == 'T' ? 10 : r[0] == 'U' ? 6 : r[1])) step++, since = -1;
+        }
+        if (step < (int)(sizeof route / sizeof *route) && since >= 0)
+            keys |= route[step][0] == 'W' ? KBIT(KEYD_UP) : route[step][0] == 'B' ? KBIT(KEYD_DOWN) : route[step][0] == 'U' && now - since < 3 ? KBIT(KEYD_A) : 0;
+    }
+#endif
 #if DOOM_TOUR
     keys = tour_keys();
 #endif

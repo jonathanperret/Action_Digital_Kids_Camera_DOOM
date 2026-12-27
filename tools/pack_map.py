@@ -115,6 +115,8 @@ def pack_all(a, lumps, raw, base, engine):
         if kind != 'sprites' or mask:           # the engine does without: a sprite with no frames is not drawn
             out.append((name, b, kind, mask))
     out += [(n, dict(raw).get(n, base[n]), 'tables, menus, status bar', every) for n in pack.STATUS_BAR]
+    for n, b in wad_trim.read_wad(a.more) if a.more else []:
+        out.append((n, b, 'scripts and actions', 1 << int(n[4:]) - 1 if n[:4] == 'ZMAP' else every))
 
     directory = 16 * (len(out) + 2 * len(maps))
     aligned = lambda parts: sum(-(-len(b) // 4) * 4 for b in parts)
@@ -197,6 +199,7 @@ def main():
     ap.add_argument('--bare', action='store_true')
     ap.add_argument('--room', type=int, default=2532 * 1024, help='WAD_ROOM of firmware/port/wad.c')
     ap.add_argument('--music', help='FILE.wad:LUMP, the music of the map in place of that of E1M1')
+    ap.add_argument('--more', help='a WAD with the scripts and actions that tools/udmf_to_iwad.py wrote beside its own')
     a = ap.parse_args()
     lumps, raw, base = wad_trim.read_wad(a.converted), wad_trim.read_wad(a.raw), dict(wad_trim.read_wad(a.base))
     if a.music:

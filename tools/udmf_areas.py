@@ -18,6 +18,7 @@ there, and 1306 where that one leads).
 import argparse
 import collections
 import io
+import json
 import re
 import struct
 import zipfile
@@ -30,6 +31,17 @@ def lumps_of(d):
     for i in range(n):
         p, size, name = struct.unpack_from('<ii8s', d, at + 16 * i)
         yield name.split(b'\0')[0].decode('latin1').upper(), d[p:p + size]
+
+
+def scripts_and_keys(z, m, things):
+    """What tools/udmf_to_iwad.py needs of the whole map: its scripts, which things open which locks, and how many things have each number."""
+    if 'BEHAVIOR' not in m:
+        return []
+    text = lambda name: next((z.read(n).decode('latin1') for n in z.namelist() if n.split('/')[-1].split('.')[0].upper() == name), '')
+    kinds = {name: int(n) for name, n in re.findall(r'(?im)^\s*actor\s+(\w+)\s*:\s*key\s+(\d+)', text('DECORATE'))}
+    locks = {n: re.findall(r'(?m)^\s*(\w+)\s*$', body) for n, body in re.findall(r'(?is)lock\s+(\d+)\s*\{(.*?)\}', text('LOCKDEFS'))}
+    numbers = collections.Counter(t['id'] for t in things if t.get('id', '0') != '0')
+    return [('BEHAVIOR', m['BEHAVIOR']), ('SCRIPTS', m.get('SCRIPTS', b'')), ('ZINFO', json.dumps({'keys': kinds, 'locks': locks, 'numbers': numbers}).encode())]
 
 
 def deepen_pockets(L, S, place, lines):
@@ -335,7 +347,7 @@ def main():
         im.save(f, 'PNG')
         walls.append((name, f.getvalue()))
     lumps = [('MAP01', b''), ('TEXTMAP', ''.join(out).encode('latin1')), ('ENDMAP', b''), ('TX_START', b''), *walls, ('TX_END', b''),
-             ('F_START', b''), *flats, ('F_END', b'')]
+             ('F_START', b''), *flats, ('F_END', b''), *scripts_and_keys(z, dict(lumps_of(z.read(a.wad))), T)]
     body, table = b'', b''
     for name, b in lumps:
         table += struct.pack('<ii8s', 12 + len(body), len(b), name.encode())

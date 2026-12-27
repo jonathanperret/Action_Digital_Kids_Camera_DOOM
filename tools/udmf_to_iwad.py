@@ -13,6 +13,7 @@ side, translucency, mirrors, horizons, transferred heights.
 import math
 import argparse
 import collections
+import json
 import io
 import re
 import struct
@@ -152,6 +153,74 @@ def parse(text):
     return out
 
 
+# The actions of zdoom that the engine does (p_zdoom.c), and those whose first argument is the number of sectors
+ACTIONS = {12, 20, 21, 22, 23, 35, 36, 37, 40, 41, 47, 62, 66, 67, 71, 80, 113, 127, 132, 193, 194, 198, 238, 243}
+PLANES = ACTIONS - {71, 80, 127, 132, 243}
+DOOM_KEYS = {'BlueCard': 0, 'YellowCard': 1, 'RedCard': 2, 'BlueSkull': 3, 'YellowSkull': 4, 'RedSkull': 5}     # card_t
+DOOM_LOCKS = {1: 'RedCard', 2: 'BlueCard', 3: 'YellowCard', 4: 'RedSkull', 5: 'BlueSkull', 6: 'YellowSkull'}    # zdoom's own LOCKDEFS
+WATCHED = {'9998', '9999'}      # things whose action is for who leaves or enters their sector
+
+
+class Scripts:
+    """The lumps ZMAPn and ZGLOBAL for p_zdoom.c, which has their layout."""
+    def __init__(self, lumps):
+        self.code = lumps['BEHAVIOR']
+        info = json.loads(lumps['ZINFO'])
+        self.said = set(re.findall(rb'\d+', re.sub(rb'//[^\n]*', b'', lumps['SCRIPTS'])))
+        self.said = {n.decode() for n in self.said} - {'0'}         # any number in the scripts may be one of a line, a sector or a thing
+        self.bit = dict(DOOM_KEYS)
+        for name in info['keys']:
+            self.bit.setdefault(name, len(self.bit))
+        self.item = {n: self.bit[name] + 1 for name, n in info['keys'].items()}
+        self.locks = {**{n: [name] for n, name in DOOM_LOCKS.items()}, **{int(n): names for n, names in info['locks'].items()}}
+        self.numbers = info['numbers']
+        self.maps, self.spots = [], []
+
+    def begin(self, lines, things):
+        self.lines, self.things, self.sets = [], [], {}
+        self.moved = self.said | {b['arg0'] for b in lines + things if int(b.get('special', 0)) in PLANES and 'arg0' in b}
+
+    def sector(self, s, watched):
+        """The one number of a sector: with several that something asks for, or an action when one enters, a new one that stands for them."""
+        own = [s.get('id', '0')] + s.get('moreids', '').strip('"').split()
+        ids = tuple(dict.fromkeys(i for i in own if i in self.moved))
+        if len(ids) < 2 and watched is None:
+            return int(ids[0] if ids else own[0])
+        return self.sets.setdefault((ids, watched), 30000 + len(self.sets))
+
+    def line(self, l):
+        """Its record, or None if nothing can be done with it."""
+        special, own = int(l.get('special', 0)), l.get('id', '0')
+        if special not in ACTIONS:
+            special = 0
+        if not special and own not in self.said:
+            return None
+        how = sum(bit for bit, k in ((1, 'playercross'), (2, 'playeruse'), (4, 'repeatspecial')) if l.get(k) == 'true')
+        self.lines.append(struct.pack('<HBBH5h', int(own), special, int(l.get('locknumber', 0)), how, *(int(l.get(f'arg{i}', 0)) for i in range(5))))
+        return len(self.lines) - 1
+
+    def end(self, things, ways):
+        n = len(self.maps) + 1
+        for i, t in enumerate(things):
+            own, special = int(t.get('id', 0)), int(t.get('special', 0))
+            if special not in ACTIONS:
+                special = 0
+            item = self.item.get(int(t['type']), 0)
+            if own or special or item:
+                self.things.append(struct.pack('<HHBB5h', i, own, special, item, *(int(float(t.get(f'arg{k}', 0))) for k in range(5))))
+            if str(own) in self.said | ways:
+                self.spots.append(struct.pack('<Hhhhhh', own, n, round(number(t, 'x')), round(number(t, 'y')), int(number(t, 'angle')) % 360, 0))
+        same = b''.join(struct.pack('<HH', int(i), tag) for (ids, _), tag in self.sets.items() for i in ids)
+        self.maps.append(struct.pack('<4H', len(self.lines), len(self.things), len(same) // 4, 0) + b''.join(self.lines + self.things) + same)
+
+    def lumps(self):
+        locks = b''.join(struct.pack('<II', n, sum(1 << self.bit[k] for k in names if k in self.bit)) for n, names in sorted(self.locks.items()))
+        counts = b''.join(struct.pack('<HH', int(n), c) for n, c in self.numbers.items() if n in self.said)
+        spots = b''.join(self.spots)
+        return [('BEHAVIOR', self.code), ('ZGLOBAL', struct.pack('<4H', len(locks) // 8, len(spots) // 12, len(counts) // 4, 0) + locks + spots + counts),
+                *((f'ZMAP{i + 1}', b) for i, b in enumerate(self.maps))]
+
+
 def simpler(lines, sectors):
     """The same map with fewer lines: without those that nobody can see or touch, and with straight runs in one piece."""
     same = list(range(len(sectors)))
@@ -204,6 +273,10 @@ def simpler(lines, sectors):
         gone.add(id(b))
         report['lines joined to the one before'] += 1
     return [l for l in left if id(l) not in gone], [sectors[n] for n in use]
+
+
+def numbered(sector):
+    return number(sector, 'id') or 'moreids' in sector
 
 
 def number(block, key, default=0):
@@ -285,6 +358,16 @@ def main():
     def level(m):
         """The lumps of a map, and its size."""
         V, L, S, C, T = (m[k] for k in ('vertex', 'linedef', 'sidedef', 'sector', 'thing'))
+        inside = {}
+        if scripts:
+            scripts.begin(L, T)
+            ends = [((number(V[int(l['v1'])], 'x'), number(V[int(l['v1'])], 'y')), (number(V[int(l['v2'])], 'x'), number(V[int(l['v2'])], 'y')), l) for l in L]
+            for n, t in enumerate(T):
+                if t['type'] in WATCHED and int(t.get('special', 0)) in ACTIONS:
+                    x, y = number(t, 'x'), number(t, 'y')       # the nearest line to the east has its sector on this side
+                    _, down, l = min(((ax + (y - ay) / (by - ay) * (bx - ax), by < ay, l) for (ax, ay), (bx, by), l in ends
+                                      if (ay > y) != (by > y) and ax + (y - ay) / (by - ay) * (bx - ax) > x), key=lambda e: e[0])
+                    inside[int(S[int(l['sidefront' if down else 'sideback'])]['sector'])] = n
 
         # ---- vertices: whole units, equal ones joined
         place = [(round(number(v, 'x')), round(number(v, 'y'))) for v in V]
@@ -357,7 +440,7 @@ def main():
                     names[part] = '-'
                 if names[part] == '-':
                     size[part] = 0
-                elif size.get(part, 0) <= 0 and not number(here, 'id') and not (there and number(there, 'id')):
+                elif size.get(part, 0) <= 0 and not numbered(here) and not (there and numbered(there)):
                     names[part] = '-'       # never seen: neither sector moves
             seen = [p for p in ('mid', 'top', 'bottom') if size.get(p, 0) > 0]
             best = max(seen, key=lambda p: size[p], default=None) or next((p for p in names if names[p] != '-'), 'mid')
@@ -433,11 +516,15 @@ def main():
                 special, tag = 263 if arg[2] else 244, pair[frozenset((l.get('id'), l.get('arg1')))]
             elif kind:
                 report[{9: 'Line_Horizon', 182: 'Line_Mirror', 209: 'Transfer_Heights'}.get(kind, f'special {kind}') + ' left out'] += 1
+            if scripts and (not special and kind not in (9, 156) or 'locknumber' in l or kind == 194):
+                n = scripts.line(l)
+                if n is not None:
+                    special, tag = 309, n
             kept.append([p, q, flags, special, tag, *(side(None, l, k == 0) for k in range(1 + two))])
 
         # ---- sectors and things
         sectors = []
-        for s in C:
+        for k, s in enumerate(C):
             names = []
             for plane in 'floor', 'ceiling':
                 names.append(flat(s['texture' + plane], number(s, 'rotation' + plane)).encode())
@@ -452,8 +539,10 @@ def main():
                 flats['F_UPPER'] = bytes(4096)      # never drawn: the engine knows it by its name
                 report['ceilings open to what is above'] += 1
             sectors.append(struct.pack('<hh8s8shHH', int(number(s, 'heightfloor')), int(number(s, 'heightceiling')), *names,
-                                   min(255, int(number(s, 'lightlevel', 160))), 0, int(number(s, 'id'))))
+                                   min(255, int(number(s, 'lightlevel', 160))), 0, scripts.sector(s, inside.get(k)) if scripts else int(number(s, 'id'))))
         kept, sectors = simpler(kept, sectors)
+        if scripts:
+            scripts.end(T, {t.get('arg0') for t in L + T if t.get('special') == '71'})
         things = b''
         for t in T:
             on = lambda k: t.get(k) == 'true'
@@ -498,6 +587,7 @@ def main():
         front = [(n, b if kept(n) else lumps.get(n, b)) for n, b in base[:i0]]
         there = {n for n, _ in base}
         base = front + [(n, b) for n, b in game if n[:2] in ('DS', 'DP') and n not in there] + game[s0:s1] + base[i1:]
+    scripts = Scripts(dict(own[0])) if 'ZINFO' in dict(own[0]) else None
     levels = [level(parse(dict(o)['TEXTMAP'].decode('latin1'))) for o in own]
 
     # ---- the WAD: the base without its maps, with these pictures
@@ -548,6 +638,8 @@ def main():
             continue
         out.append((name, b[name] if name in ('TEXTURE1', 'PNAMES') else data))
     write_wad(a.out, out)
+    if scripts:                 # apart: tools/pack_map.py --more
+        write_wad(a.out + '.more', scripts.lumps())
 
     report['wall pictures'], report['flats'] = len(walls), len(new_flats)
     for n, (_, size) in enumerate(levels):

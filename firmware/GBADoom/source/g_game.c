@@ -43,6 +43,8 @@
 #include "config.h"
 #endif
 
+#include "p_zdoom.h"
+
 #include "doomstat.h"
 #include "f_finale.h"
 #include "m_menu.h"
@@ -444,7 +446,7 @@ bool G_Responder (event_t* ev)
 #define PARTS       8
 #define MAP_THINGS  512
 static unsigned char gone[PARTS][MAP_THINGS / 8], spawned[MAP_THINGS / 8];
-static struct { short map, number, x, y; bool above; } travel;
+static struct { short map, number, x, y, angle; bool above; } travel;     /* number -1: to the place x, y */
 
 bool G_ThingGone(int map, int thing)
 {
@@ -465,6 +467,19 @@ void G_Travel(const line_t *line, int side)
     travel.x = line->bbox[BOXLEFT];
     travel.y = line->bbox[BOXBOTTOM];
     travel.above = line->const_special != 303;
+    _g->gameaction = ga_travel;
+}
+
+/* To a place, by a teleporter. An angle of -1: the player looks the same way as before. */
+void G_TravelTo(int map, int x, int y, int angle)
+{
+    if (_g->gameaction != ga_nothing || _g->player.playerstate != PST_LIVE) return;
+    travel.map = map;
+    travel.number = -1;
+    travel.x = x;
+    travel.y = y;
+    travel.angle = angle;
+    travel.above = true;
     _g->gameaction = ga_travel;
 }
 
@@ -497,7 +512,12 @@ static void G_DoTravel(void)
     mo->health = body.health;
     mo->reactiontime = body.reactiontime;
 
-    for (int i = 0; i < _g->numlines; i++)
+    if (travel.number < 0)
+    {
+        P_TeleportMove(mo, travel.x << FRACBITS, travel.y << FRACBITS, true);
+        if (travel.angle >= 0) mo->angle = ANG45 / 45 * travel.angle;
+    }
+    else for (int i = 0; i < _g->numlines; i++)
     {
         const line_t *l = &_g->lines[i];
         if (l->const_special >= 303 && l->const_special <= 306 && (l->tag & 0x7ff) == travel.number)
@@ -702,6 +722,7 @@ void G_DoReborn ()
 #if DOOM_ONE_MAP    /* from the start of all its parts */
     _g->gamemap = 1;
     memset(gone, 0, sizeof gone);
+    Z_NewGame();
 #endif
     _g->gameaction = ga_loadlevel;      // reload the level from scratch
 }
@@ -1164,6 +1185,7 @@ void G_InitNew(skill_t skill, int episode, int map)
 
     _g->totalleveltimes = 0; // cph
     memset(gone, 0, sizeof gone);
+    Z_NewGame();
 
     G_DoLoadLevel ();
 }

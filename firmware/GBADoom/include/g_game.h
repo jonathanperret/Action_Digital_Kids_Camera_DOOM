@@ -150,4 +150,5 @@ extern const int cpars[32];    // hardcoded array size
 #define NUMKEYS   16
 
 
+void G_TravelTo(int map, int x, int y, int angle);
 #endif

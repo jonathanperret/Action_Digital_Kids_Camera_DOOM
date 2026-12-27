@@ -31,6 +31,7 @@
  *
  *-----------------------------------------------------------------------------*/
 
+#include "p_zdoom.h"
 #include "p_user.h"
 #include "p_spec.h"
 #include "p_tick.h"
@@ -215,6 +216,7 @@ void P_Ticker (void)
     P_RunThinkers();
     P_UpdateSpecials();
     P_RespawnSpecials();
+    Z_Ticker();
     P_MapEnd();
     _g->leveltime++;                       // for par times
 }

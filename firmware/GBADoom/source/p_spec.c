@@ -40,6 +40,7 @@
  *-----------------------------------------------------------------------------*/
 
 #include <stdio.h>
+#include "p_zdoom.h"
 #include "p_spec.h"
 #include "p_tick.h"
 #include "m_random.h"
@@ -1916,6 +1917,10 @@ void P_CrossSpecialLine(const line_t *line, int side, mobj_t *thing)
             // Elevator to current floor
             // 236 WR Elevator to current floor
             EV_DoElevator(line,elevateCurrent);
+            break;
+
+        case ZDOOM_LINE:    /* Changed for the JT5295 port */
+            Z_Line(line, side, thing, false);
             break;
 
         case 308:   /* Changed for the JT5295 port: zdoom's Ceiling_RaiseInstant, once: the sectors tag & 0x3ff go up by 8 * (tag >> 10) */

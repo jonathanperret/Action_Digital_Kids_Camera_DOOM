@@ -16,7 +16,10 @@
 #include "plat.h"
 
 #define SECTOR      512u
-#define WAD_ROOM    (2532u * 1024u)     /* the largest map (E1M3) needs 2531 KB, directory included */
+#ifndef WAD_KB
+#define WAD_KB      2532u               /* the largest map (E1M3) needs 2531 KB, directory included */
+#endif
+#define WAD_ROOM    (WAD_KB * 1024u)
 #define TABLE_ROOM  (24u * 1024u)
 #define PIECE       (32u * 1024u)       /* between two pieces USB, the watchdog and the speaker are served */
 #ifndef WAD_FILE

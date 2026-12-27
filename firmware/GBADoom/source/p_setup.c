@@ -33,6 +33,7 @@
  *-----------------------------------------------------------------------------*/
 
 
+#include "p_zdoom.h"
 #include "m_bbox.h"
 #include "w_wad.h"
 #include "r_main.h"
@@ -413,6 +414,8 @@ void P_SetupLevel(int episode, int map)
         R_SetUpper(below, above);
     }
 
+    Z_MapLoaded();      /* before the things, which stand on the floors as they are now */
+
     P_LoadReject(lumpnum);
 
     // Note: you don't need to clear player queue slots --
@@ -439,6 +442,7 @@ void P_SetupLevel(int episode, int map)
 
     // set up world state
     P_SpawnSpecials();
+    Z_ThingsLoaded();
 
     P_MapEnd();
 

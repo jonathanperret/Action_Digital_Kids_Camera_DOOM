@@ -31,6 +31,7 @@
  *
  *-----------------------------------------------------------------------------*/
 
+#include "p_zdoom.h"
 #include "doomstat.h"
 #include "dstrings.h"
 #include "m_random.h"
@@ -252,6 +253,7 @@ void P_TouchSpecialThing(mobj_t *special, mobj_t *toucher)
 
     sound = sfx_itemup;
     player = P_MobjIsPlayer(toucher);
+    if (toucher->health > 0 && Z_ItemTouched(special)) return;
 
     // Dead thing touching.
     // Can happen with a sliding player corpse.
@@ -537,6 +539,7 @@ void P_TouchSpecialThing(mobj_t *special, mobj_t *toucher)
 
     if (special->flags & MF_COUNTITEM)
         player->itemcount++;
+    Z_ThingTaken(special);
     P_RemoveMobj (special);
     player->bonuscount += BONUSADD;
 
@@ -556,6 +559,7 @@ static void P_KillMobj(mobj_t *source, mobj_t *target)
     mobjtype_t item;
     mobj_t     *mo;
 
+    if (!P_MobjIsPlayer(target)) Z_ThingTaken(target);
     target->flags &= ~(MF_SHOOTABLE|MF_FLOAT|MF_SKULLFLY);
 
     if (target->type != MT_SKULL)

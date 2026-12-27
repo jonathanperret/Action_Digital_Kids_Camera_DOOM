@@ -31,6 +31,7 @@
  *
  *-----------------------------------------------------------------------------*/
 
+#include "p_zdoom.h"
 #include "p_spec.h"
 #include "g_game.h"
 #include "s_sound.h"
@@ -271,6 +272,12 @@ P_UseSpecialLine
     if ((_g->demoplayback ? (_g->demover != 201) : (true)))
         if (side) //jff 6/1/98 fix inadvertent deletion of side test
             return false;
+
+    if (line->const_special == ZDOOM_LINE)      /* Changed for the JT5295 port */
+    {
+        Z_Line(line, side, thing, true);
+        return true;
+    }
 
     //jff 02/04/98 add check here for generalized floor/ceil mover
     {
