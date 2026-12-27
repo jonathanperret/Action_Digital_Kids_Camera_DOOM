@@ -87,7 +87,7 @@ static uint32_t turn_to(mobj_t *mo, int32_t x, int32_t y, uint32_t *off)
 
 static uint32_t route_keys(void)
 {
-    static const short route[][5] = { ROUTE };
+    static const struct { signed char what, a; short b, c; } route[] = { ROUTE };      /* what, then up to three numbers; T looks east */
     static int step, since = -1, last, still, tries;
     static int32_t x, y;
     const int steps = sizeof route / sizeof *route, now = _g->gamestate == GS_LEVEL ? _g->leveltime : 0;
@@ -95,7 +95,7 @@ static uint32_t route_keys(void)
     mobj_t *mo = _g->player.mo;
     if (step >= steps || !mo || now <= 35 || _g->gameaction != ga_nothing) return 0;
     if (now == last) return held;
-    const short *r = route[step];
+    const short r[] = { route[step].what, route[step].a, route[step].b, route[step].c };
     const bool walks = r[0] == 'G' || r[0] == 'X', again = now < last;
     last = now;
     held = 0;
@@ -106,7 +106,7 @@ static uint32_t route_keys(void)
     if (led && walks)      /* somewhere else, maybe a step before the one that is for it */
     {
         printf("route: step %d led to map %d at %d %d\n", step, _g->gamemap, (int)(mo->x >> 16), (int)(mo->y >> 16));
-        step += r[0] == 'G' && step + 1 < steps && route[step + 1][0] == 'X' ? 2 : 1, since = -1;
+        step += r[0] == 'G' && step + 1 < steps && route[step + 1].what == 'X' ? 2 : 1, since = -1;
         return 0;
     }
     if (since < 0)
@@ -114,9 +114,9 @@ static uint32_t route_keys(void)
         since = now;
         still = tries = 0;
         x = mo->x, y = mo->y;
-        printf("route: step %d, %c %d %d %d %d; map %d, at %d %d %d, health %d%s%s\n", step, r[0], r[1], r[2], r[3], r[4], _g->gamemap, (int)(mo->x >> 16),
+        printf("route: step %d, %c %d %d %d; map %d, at %d %d %d, health %d%s%s\n", step, r[0], r[1], r[2], r[3], _g->gamemap, (int)(mo->x >> 16),
                (int)(mo->y >> 16), (int)(mo->z >> 16), _g->player.health, _g->player.message ? ", " : "", _g->player.message ? _g->player.message : "");
-        if (r[0] == 'T') G_TravelTo(r[1], r[2], r[3], r[4]);
+        if (r[0] == 'T') G_TravelTo(r[1], r[2], r[3], 0);
     }
     if (!walks)
     {
