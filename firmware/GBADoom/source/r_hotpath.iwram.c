@@ -1957,6 +1957,11 @@ static void R_ProjectSprite (mobj_t* thing, int lightlevel)
 
     // decide which patch to use for sprite relative to player
     const spritedef_t* sprdef = &_g->sprites[st->sprite];
+
+    // Changed for the JT5295 port: a WAD without pictures for a thing of its map (shareware data, another game's map)
+    if ((int)(st->frame & FF_FRAMEMASK) >= sprdef->numframes)
+        return;
+
     const spriteframe_t* sprframe = &sprdef->spriteframes[st->frame & FF_FRAMEMASK];
 
     unsigned int rot = 0;
@@ -1970,6 +1975,10 @@ static void R_ProjectSprite (mobj_t* thing, int lightlevel)
 
     const bool flip = (bool)SPR_FLIPPED(sprframe, rot);
     const patch_t* patch = W_CacheLumpNum(sprframe->lump[rot] + _g->firstspritelump);
+
+    // or with an empty one, left out as nothing should need it
+    if (W_LumpLength(sprframe->lump[rot] + _g->firstspritelump) == 0)
+        return;
 
     /* calculate edges of the shape
      * cph 2003/08/1 - fraggle points out that this offset must be flipped
