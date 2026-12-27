@@ -478,6 +478,10 @@ void D_DoAdvanceDemo(void)
 void D_StartTitle (void)
 {
     _g->gameaction = ga_nothing;
+#if DOOM_ONE_MAP
+    extern void P_LoadTitle(void);
+    P_LoadTitle();
+#endif
     _g->demosequence = -1;
     D_AdvanceDemo();
 }

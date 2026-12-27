@@ -331,6 +331,19 @@ void P_FreeLevelData()
 
 static int loaded_map;
 
+#if DOOM_ONE_MAP    /* Changed for the JT5295 port: the title and its music are loaded in place of the map, tools/pack_map.py --title */
+void P_LoadTitle(void)
+{
+    extern void plat_sound_stop(void), plat_load_map(int);
+    S_Stop();
+    S_StopMusic();
+    plat_sound_stop();
+    P_FreeLevelData();
+    plat_load_map(8);
+    loaded_map = 0;
+}
+#endif
+
 void P_SetupLevel(int episode, int map)
 {
     int   i;
@@ -353,6 +366,8 @@ void P_SetupLevel(int episode, int map)
         S_Stop();
 #if !DOOM_ONE_MAP   /* parts of one map: the music goes on */
         if (map != loaded_map) S_StopMusic();
+#else
+        if (!loaded_map) S_StopMusic();
 #endif
         plat_sound_stop();
         P_FreeLevelData();

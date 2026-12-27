@@ -3501,6 +3501,9 @@ void R_RenderPlayerView (player_t* player)
         objpalFixedSrc = fixedcolormap;
     }
 
+#ifdef HOLES    /* a test: what nothing draws is magenta, not what the picture before had there */
+    for (int y = 0; y < viewheight; y++) memset(drawvars.byte_topleft + ScreenYToOffset(y), 0xfb, 320);
+#endif
     // Clear buffers.
     R_ClearClipSegs ();
     R_ClearDrawSegs ();
@@ -3518,6 +3521,14 @@ void R_RenderPlayerView (player_t* player)
         R_RenderPortals ();
 
     R_DrawMasked ();
+#ifdef HOLES
+    {
+        int holes = 0;
+        for (int y = 0; y < viewheight; y++)
+            for (int x = 0; x < 160; x++) holes += drawvars.byte_topleft[ScreenYToOffset(y) + x] == 0xfbfb;
+        printf("holes: %d, %d drawsegs, %d openings, %d portals, at %d %d %d, map %d\n", holes, (int)(ds_p - _g->drawsegs), (int)(_g->lastopening - _g->openings), num_portals, viewx >> FRACBITS, viewy >> FRACBITS, (int)(viewangle / 0xb60b61u), _g->gamemap);
+    }
+#endif
 }
 
 //

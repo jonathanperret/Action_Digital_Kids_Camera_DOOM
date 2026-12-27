@@ -66,6 +66,98 @@ int plat_input_wait(void)
     return held >= BOARD_POWER_MENU_MS;
 }
 
+#ifdef ROUTE
+/* A test that plays by itself, by steps of { what, a, b, c, d }: 'T' to map a at b, c, angle d; 'W' forward and 'B' backward for a tics; 'U' the use key; 'D' waits a
+ * tics; 'R' waits until the game has started again. 'G' walks to b, c in map a, and 'X' that way until a line there leads elsewhere: it opens what is in its way, and
+ * shoots at the monsters that it sees. With one of these two it cannot die, and has bullets. */
+#include "p_mobj.h"
+#include "p_map.h"
+#include "p_maputl.h"
+#include "r_main.h"
+
+bool P_CheckSight(mobj_t *t1, mobj_t *t2);
+
+static uint32_t turn_to(mobj_t *mo, int32_t x, int32_t y, uint32_t *off)
+{
+    const int32_t by = (int32_t)(R_PointToAngle2(mo->x, mo->y, x, y) - mo->angle), most = ANG45 / 6;
+    *off = by < 0 ? -(uint32_t)by : (uint32_t)by;
+    mo->angle += by > most ? most : by < -most ? -most : by;
+    return *off;
+}
+
+static uint32_t route_keys(void)
+{
+    static const short route[][5] = { ROUTE };
+    static int step, since = -1, last, still, map, tries;
+    static int32_t x, y;
+    const int steps = sizeof route / sizeof *route, now = _g->gamestate == GS_LEVEL ? _g->leveltime : 0;
+    static uint32_t held;
+    mobj_t *mo = _g->player.mo;
+    if (step >= steps || !mo || now <= 35 || _g->gameaction != ga_nothing) return 0;
+    if (now == last) return held;
+    const short *r = route[step];
+    const bool walks = r[0] == 'G' || r[0] == 'X', again = now < last;
+    last = now;
+    held = 0;
+    if (since < 0)
+    {
+        since = now;
+        still = tries = 0;
+        map = _g->gamemap;
+        x = mo->x, y = mo->y;
+        printf("route: step %d, %c %d %d %d %d; map %d, at %d %d %d, health %d%s%s\n", step, r[0], r[1], r[2], r[3], r[4], _g->gamemap, (int)(mo->x >> 16),
+               (int)(mo->y >> 16), (int)(mo->z >> 16), _g->player.health, _g->player.message ? ", " : "", _g->player.message ? _g->player.message : "");
+        if (r[0] == 'T') G_TravelTo(r[1], r[2], r[3], r[4]);
+    }
+    if (!walks)
+    {
+        if (again || (r[0] != 'R' && now - since >= (r[0] == 'T' ? 10 : r[0] == 'U' ? 6 : r[1]))) step++, since = -1;
+        else held = r[0] == 'W' ? KBIT(KEYD_UP) : r[0] == 'B' ? KBIT(KEYD_DOWN) : r[0] == 'U' && now - since < 3 ? KBIT(KEYD_A) : 0;
+        return held;
+    }
+    _g->player.cheats |= CF_GODMODE;
+    if (_g->player.ammo[am_clip] < 20) _g->player.ammo[am_clip] = 50;
+    const int moved = P_AproxDistance(mo->x - x, mo->y - y) >> 16;
+    x = mo->x, y = mo->y;
+    if (again || map != _g->gamemap || moved > 60)      /* somewhere else */
+    {
+        if (r[0] == 'G') printf("route: step %d led elsewhere, map %d at %d %d\n", step, _g->gamemap, (int)(x >> 16), (int)(y >> 16));
+        step++, since = -1;
+        return 0;
+    }
+    uint32_t off;
+    mobj_t *near = NULL;
+    int most = 700;
+    for (int i = 0; i < _g->numsectors; i++)
+        for (mobj_t *m = _g->sectors[i].thinglist; m; m = m->snext)
+            if (m->flags & MF_COUNTKILL && m->health > 0 && P_AproxDistance(m->x - x, m->y - y) >> 16 < most && P_CheckSight(mo, m))
+                near = m, most = P_AproxDistance(m->x - x, m->y - y) >> 16;
+    if (near && tries < 700)
+    {
+        tries++;
+        if (turn_to(mo, near->x, near->y, &off) < ANG45 / 6) held = KBIT(KEYD_B);
+        return held;
+    }
+    const int32_t tx = r[2] * 65536, ty = r[3] * 65536;
+    if (r[0] == 'G' && P_AproxDistance(tx - x, ty - y) >> 16 < 14)
+    {
+        step++, since = -1;
+        return 0;
+    }
+    if (turn_to(mo, tx, ty, &off) > ANG45 / 4) return 0;    /* turns first, so that it stays on its line */
+    held = KBIT(KEYD_UP);
+    still = moved < 1 ? still + 1 : still > 40 && still % 40 ? still + 1 : 0;
+    if (still && still % 12 < 2) held = KBIT(KEYD_A);
+    if (still > 40) held = still % 40 < 8 ? KBIT(KEYD_DOWN) : still % 40 < 20 ? KBIT(still / 40 % 2 ? KEYD_L : KEYD_R) : held;     /* caught on something: back, then to one side */
+    if (still > 260)
+    {
+        printf("route: STUCK in step %d, map %d at %d %d, for %d %d\n", step, _g->gamemap, (int)(x >> 16), (int)(y >> 16), r[2], r[3]);
+        step++, since = -1;
+    }
+    return held;
+}
+#endif
+
 void I_ProcessKeyEvents(void)
 {
     const unsigned s = platform_keys();
@@ -114,7 +206,7 @@ void I_ProcessKeyEvents(void)
         else keys |= pulse_keys;
     }
 
-#if DOOM_ONE_MAP && !DOOM_BENCH
+#if defined ROUTE || defined WALK || defined START_AT   /* tests: no title, no menu */
     static int started;
     if (_g->gamestate == GS_DEMOSCREEN && !started) { started = 1; G_DeferedInitNew(sk_medium, 1, START_MAP); }
 #endif
@@ -135,27 +227,8 @@ void I_ProcessKeyEvents(void)
         }
     }
 #endif
-#ifdef ROUTE     /* a test that plays by itself: steps of { what, a, b, c, d }; 'T' to map a at b, c, angle d; 'W' forward and 'B' backward for a tics; 'U' the use key; 'D' waits a tics */
-    {
-        static const short route[][5] = { ROUTE };
-        static int step, since = -1, last;
-        const int now = _g->gamestate == GS_LEVEL ? _g->leveltime : 0;
-        if (now > 35 && step < (int)(sizeof route / sizeof *route) && now != last)
-        {
-            const short *r = route[step];
-            last = now;
-            if (since < 0)
-            {
-                since = now;
-                printf("route: step %d, %c %d %d %d %d; map %d, at %d %d %d, health %d%s%s\n", step, r[0], r[1], r[2], r[3], r[4], _g->gamemap, _g->player.mo->x >> 16,
-                       _g->player.mo->y >> 16, _g->player.mo->z >> 16, _g->player.health, _g->player.message ? ", " : "", _g->player.message ? _g->player.message : "");
-                if (r[0] == 'T') G_TravelTo(r[1], r[2], r[3], r[4]);
-            }
-            if (now < since || now - since >= (r[0] == 'T' ? 10 : r[0] == 'U' ? 6 : r[1])) step++, since = -1;
-        }
-        if (step < (int)(sizeof route / sizeof *route) && since >= 0)
-            keys |= route[step][0] == 'W' ? KBIT(KEYD_UP) : route[step][0] == 'B' ? KBIT(KEYD_DOWN) : route[step][0] == 'U' && now - since < 3 ? KBIT(KEYD_A) : 0;
-    }
+#ifdef ROUTE
+    keys |= route_keys();
 #endif
 #if DOOM_TOUR
     keys = tour_keys();

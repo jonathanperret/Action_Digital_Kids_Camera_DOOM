@@ -161,6 +161,163 @@ DOOM_LOCKS = {1: 'RedCard', 2: 'BlueCard', 3: 'YellowCard', 4: 'RedSkull', 5: 'B
 WATCHED = {'9998', '9999'}      # things whose action is for who leaves or enters their sector
 
 
+def stepped_ceilings(m, steps=8):
+    """Rooms under a sloped ceiling (Plane_Align) where one can stand under its high end only: the ceiling becomes that many flat steps."""
+    V, L, S, C = (m[k] for k in ('vertex', 'linedef', 'sidedef', 'sector'))
+    place = lambda v: (number(V[int(v)], 'x'), number(V[int(v)], 'y'))
+    known = {place(i): i for i in range(len(V))}
+    def vertex(p):
+        if p not in known:
+            known[p] = len(V)
+            V.append({'x': str(p[0]), 'y': str(p[1])})
+        return str(known[p])
+    slopes = {}
+    for l in L:
+        way = int(number(l, 'arg1'))
+        if l.get('special') == '181' and way in (1, 2) and 'sideback' in l:
+            own, other = (int(S[int(l[k])]['sector']) for k in (('sidefront', 'sideback') if way == 1 else ('sideback', 'sidefront')))
+            floor, low, high = number(C[own], 'heightfloor'), number(C[own], 'heightceiling'), number(C[other], 'heightceiling')
+            if low - floor < 56 <= high - floor:
+                slopes[own] = (place(l['v1']), place(l['v2']), low, high)
+    around = lambda n: [(l, k) for l in L for k in ('sidefront', 'sideback') if k in l and int(S[int(l[k])]['sector']) == n]
+    for n, (a, b, low, high) in slopes.items():
+        length = math.dist(a, b)
+        away = lambda p: abs((p[0] - a[0]) * (b[1] - a[1]) - (p[1] - a[1]) * (b[0] - a[0])) / length
+        along = lambda p: ((p[0] - a[0]) * (b[0] - a[0]) + (p[1] - a[1]) * (b[1] - a[1])) / length
+        far = max(away(place(l[v])) for l, _ in around(n) for v in ('v1', 'v2'))
+        cuts = [round(far * k / steps) for k in range(1, steps)]
+        for l in {id(l): l for l, _ in around(n)}.values():
+            p, q = place(l['v1']), place(l['v2'])
+            at = sorted((c for c in cuts if min(away(p), away(q)) < c < max(away(p), away(q))), reverse=away(p) > away(q))
+            points = [p, *(tuple(round(p[i] + (q[i] - p[i]) * (c - away(p)) / (away(q) - away(p)), 3) for i in (0, 1)) for c in at), q]
+            whole = {k: dict(S[int(l[k])]) for k in ('sidefront', 'sideback') if k in l}
+            for i, (start, end) in enumerate(zip(points, points[1:])):
+                piece = dict(l) if i else l
+                for k, side in whole.items():
+                    s = {**side, 'offsetx': str(number(side, 'offsetx') + (math.dist(p, start) if k == 'sidefront' else math.dist(q, end)))}
+                    if i:
+                        S.append(s)
+                        piece[k] = str(len(S) - 1)
+                    else:
+                        S[int(l[k])] = s
+                piece['v1'], piece['v2'] = vertex(start), vertex(end)
+                if i:
+                    L.append(piece)
+        edge = [(place(l['v1']), place(l['v2'])) for l, _ in around(n)]
+        def inside(p):
+            return sum((s[1] > p[1]) != (e[1] > p[1]) and p[0] < s[0] + (p[1] - s[1]) / (e[1] - s[1]) * (e[0] - s[0]) for s, e in edge) % 2 == 1
+        strips = [n]
+        for k in range(1, steps):
+            C.append(dict(C[n]))
+            strips.append(len(C) - 1)
+        for k, number_of in enumerate(strips):
+            C[number_of]['heightceiling'] = str(round(high - (high - low) * (k + .5) / steps))
+        strip = lambda p: strips[sum(away(p) > c for c in cuts)]
+        for l, k in around(n):
+            p, q = place(l['v1']), place(l['v2'])
+            if k == 'sideback':
+                p, q = q, p
+            d = math.dist(p, q)
+            S[int(l[k])]['sector'] = str(strip(((p[0] + q[0]) / 2 + (q[1] - p[1]) / d * .1, (p[1] + q[1]) / 2 - (q[0] - p[0]) / d * .1)))
+        joined = {frozenset(e) for e in edge}
+        for c in cuts:
+            row = sorted({p for e in edge for p in e if abs(away(p) - c) < .01}, key=along)
+            for p, q in zip(row, row[1:]):
+                middle = ((p[0] + q[0]) / 2 + .0007, (p[1] + q[1]) / 2 + .0007)
+                if frozenset((p, q)) not in joined and inside(middle):
+                    d = math.dist(p, q)
+                    right = (middle[0] + (q[1] - p[1]) / d * .1, middle[1] - (q[0] - p[0]) / d * .1)
+                    left = (2 * middle[0] - right[0], 2 * middle[1] - right[1])
+                    S.extend({'sector': str(strip(x))} for x in (right, left))
+                    L.append({'v1': vertex(p), 'v2': vertex(q), 'sidefront': str(len(S) - 2), 'sideback': str(len(S) - 1), 'twosided': 'true'})
+        report['sloped ceilings made of steps'] += 1
+
+
+def cut_where_they_part(lines):
+    """Lines that are on the same place for a part of their length only are cut there, so that without_slivers() can join what they share."""
+    along = collections.defaultdict(list)
+    for l in lines:
+        (ax, ay), (bx, by) = l[:2]
+        dx, dy = bx - ax, by - ay
+        n = math.gcd(dx, dy)
+        if n:
+            dx, dy = max((dx // n, dy // n), (-dx // n, -dy // n))
+            along[dx, dy, ax * dy - ay * dx].append((*sorted((ax * dx + ay * dy, bx * dx + by * dy)), l))
+    out = []
+    for (dx, dy, _), group in along.items():
+        for low, high, l in group:
+            cuts = {t for a, b, other in group if other is not l and a < high and low < b for t in (a, b) if low < t < high} if l[3] in (0, 114, 309) else ()
+            place = {t: p for a, b, other in group for t, p in zip(sorted((a, b)), sorted(other[:2], key=lambda p: p[0] * dx + p[1] * dy))}
+            points = [l[0], *(place[t] for t in sorted(cuts, reverse=l[0][0] * dx + l[0][1] * dy > low)), l[1]]
+            for p, q in zip(points, points[1:]):
+                sides = [list(s) for s in l[5:]]
+                for s, start, here in zip(sides, l[:2], (p, q)):    # a side's picture starts at its own left end
+                    s[0] += round(math.dist(start, here))
+                out.append([p, q, *l[2:5], *sides])
+            report['cuts where lines on the same place part'] += len(cuts)
+    return out
+
+
+def without_slivers(lines, sectors):
+    """Two lines on the same place, that were less than a unit apart, become one between the sectors on their far sides: the engine may draw the wrong one of them."""
+    at = collections.defaultdict(list)
+    for l in lines:
+        at[frozenset(l[:2])].append(l)
+    gone = set()
+    ends = lambda l: [s[5] for s in l[5:]]
+    todo = [group for group in at.values() if len(group) > 1]
+    while todo:
+        group = todo.pop()
+        pair = next(((a, b, thin) for i, a in enumerate(group) for b in group[i + 1:] for thin in set(ends(a)) & set(ends(b))
+                     if not (a[3] and b[3]) and {a[3], b[3]} <= {0, 114, 309} and max(len(a), len(b)) == 7 and set(ends(a)) != set(ends(b))
+                     and not (numbered(sectors[thin]) and not (a[3] or b[3]))), None)
+        if not pair:
+            continue
+        a, b, thin = pair
+        seen = lambda l: next((k for k in range(5, len(l)) if l[k][5] != thin), None)
+        action = a[3:5] if a[3] else b[3:5]
+        if seen(a) is None:
+            a, b = b, a
+        near, far = seen(a), seen(b)        # the sides that one can stand at
+        if near is None:
+            continue
+        group.remove(b)
+        todo.append(group)
+        if far is None and len(b) == 7:     # inside the gap: nothing is behind it
+            a[3:5] = action
+            for s, seen_through in zip(a[5:], b[5:] if len(a) == 7 else []):
+                if s[4] == '-':
+                    s[4] = seen_through[4]
+            gone.add(id(b))
+            report['lines on the same place that became one'] += 1
+            continue
+        height = lambda n: [number(sectors[n], 'height' + plane) for plane in ('floor', 'ceiling')]
+        def joined(l, k, other):
+            """The side k of l, with what shows of the line behind it: of each part, the picture of the taller piece."""
+            s, behind = list(l[k]), next((x for x in other[5:] if x[5] == thin), None)
+            here, mid = height(s[5]), height(thin)
+            past = next((height(x[5]) for x in other[5:] if x[5] != thin), None)
+            if past is None:                # a wall behind the gap
+                s[4] = behind[4] if behind[4] != '-' else s[2] if s[2] != '-' else s[3]
+                if behind[4] != '-':
+                    s[0:2] = behind[0:2]
+                return s
+            for part, first, second in ((2, here[1] - mid[1], min(here[1], mid[1]) - past[1]), (3, mid[0] - here[0], past[0] - max(here[0], mid[0]))):
+                if behind[part] != '-' and (s[part] == '-' or second > max(first, 0)):
+                    s[part] = behind[part]
+                    if part == 2 or s[2] == '-':
+                        s[0:2] = behind[0:2]
+            if s[4] == '-' and behind[4] != '-':
+                s[4] = behind[4]
+            return s
+        new = [joined(a, near, b)] + ([joined(b, far, a)] if far is not None else [])
+        p, q = a[:2] if near == 5 else a[1::-1]
+        a[:] = [p, q, (a[2] | b[2]) & ~4 | 4 * (len(new) == 2), *action, *new]
+        gone.add(id(b))
+        report['lines on the same place that became one'] += 1
+    return [l for l in lines if id(l) not in gone]
+
+
 class Scripts:
     """The lumps ZMAPn and ZGLOBAL for p_zdoom.c, which has their layout."""
     def __init__(self, lumps):
@@ -357,6 +514,7 @@ def main():
 
     def level(m):
         """The lumps of a map, and its size."""
+        stepped_ceilings(m)
         V, L, S, C, T = (m[k] for k in ('vertex', 'linedef', 'sidedef', 'sector', 'thing'))
         inside = {}
         if scripts:
@@ -521,6 +679,8 @@ def main():
                 if n is not None:
                     special, tag = 309, n
             kept.append([p, q, flags, special, tag, *(side(None, l, k == 0) for k in range(1 + two))])
+
+        kept = without_slivers(cut_where_they_part(kept), C)
 
         # ---- sectors and things
         sectors = []

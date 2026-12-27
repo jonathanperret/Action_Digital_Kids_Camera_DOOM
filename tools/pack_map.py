@@ -23,6 +23,9 @@ DOT = struct.pack('<4hI6B', 1, 1, 0, 0, 12, 0, 1, 0, 0, 0, 255) + b'\0\0'       
 MAP = ('E1M1', 'THINGS', 'LINEDEFS', 'SIDEDEFS', 'SEGS', 'SSECTORS', 'NODES', 'SECTORS', 'REJECT', 'BLOCKMAP', 'SECLINES')
 
 
+TITLE = 8       # the number of the map that the title is loaded as, P_LoadTitle of firmware/GBADoom/source/p_setup.c
+
+
 def fewer_columns(cols, pool, texture1, palette, wanted, target=0, limit=1e9, fixed=()):
     """The same walls with fewer columns: again and again the two most similar of these textures become the one that more of the walls' columns use,
     until `target` are left or the next two differ by more than `limit` (root mean square). The columns of the `fixed` textures stay as they are.
@@ -108,6 +111,8 @@ def pack_all(a, lumps, raw, base, engine):
             kind, mask = 'flats', 0 if name in ('FLOOR4_8', 'F_UPPER') else users['flat ' + name]
         elif name.startswith('DS'):
             kind, mask, b = 'sounds', users[name], pack.resample(b, a.sound_rate)
+        elif a.title and name in ('TITLEPIC', 'D_INTROA'):         # as if they were a map of their own
+            kind, mask, b = 'title', 1 << TITLE - 1, Path(a.title).read_bytes() if name == 'TITLEPIC' else base.get('D_DM2TTL', b)
         elif name.startswith('D_'):
             kind, mask, b = 'music', every if name == 'D_E1M1' or name == 'D_INTROA' and not a.bare else 0, base.get(name, b)
         elif name in pack.PICTURES or name.startswith('WI'):
@@ -199,6 +204,7 @@ def main():
     ap.add_argument('--bare', action='store_true')
     ap.add_argument('--room', type=int, default=2532 * 1024, help='WAD_ROOM of firmware/port/wad.c')
     ap.add_argument('--music', help='FILE.wad:LUMP, the music of the map in place of that of E1M1')
+    ap.add_argument('--title', help='a picture of 320 x 200 in Doom format, shown before the game starts, with the music D_DM2TTL')
     ap.add_argument('--more', help='a WAD with the scripts and actions that tools/udmf_to_iwad.py wrote beside its own')
     a = ap.parse_args()
     lumps, raw, base = wad_trim.read_wad(a.converted), wad_trim.read_wad(a.raw), dict(wad_trim.read_wad(a.base))
