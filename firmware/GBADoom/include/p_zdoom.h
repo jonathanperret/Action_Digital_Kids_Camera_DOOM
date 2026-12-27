@@ -4,7 +4,7 @@
 #include "doomdef.h"
 #include "r_defs.h"
 
-#define ZDOOM_LINE      309         /* the type of a line whose action is in ZMAPn; its tag is the number of the record */
+#define ZDOOM_LINE      309         /* the type of a line whose action is in ZMAPn; its tag is the number of the record, from 1 */
 #define ZDOOM_SPAWNED   0x4000      /* mobj_t.map_thing of what a script put there: this, and 1 more than its place in the journal */
 
 void Z_NewGame(void);

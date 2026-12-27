@@ -197,7 +197,7 @@ class Scripts:
             return None
         how = sum(bit for bit, k in ((1, 'playercross'), (2, 'playeruse'), (4, 'repeatspecial')) if l.get(k) == 'true')
         self.lines.append(struct.pack('<HBBH5h', int(own), special, int(l.get('locknumber', 0)), how, *(int(l.get(f'arg{i}', 0)) for i in range(5))))
-        return len(self.lines) - 1
+        return len(self.lines)          # from 1: a line that one crosses does nothing with a tag of 0
 
     def end(self, things, ways):
         n = len(self.maps) + 1

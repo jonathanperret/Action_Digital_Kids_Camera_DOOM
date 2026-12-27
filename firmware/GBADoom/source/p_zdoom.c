@@ -284,8 +284,8 @@ static void place(int tid, int angle, int keep_height)
 /* The action of a line now: the scripts can give it another one, and most work once. */
 static bool action_of(const line_t *l, zline_t *z)
 {
-    if (l->const_special != ZDOOM_LINE || !here || (unsigned short)l->tag >= here->lines) return false;
-    *z = lines[(unsigned short)l->tag];
+    if (l->const_special != ZDOOM_LINE || !here || (unsigned short)l->tag > here->lines) return false;
+    *z = lines[(unsigned short)l->tag - 1];
     for (int i = 0; i < written; i++)
     {
         const entry_t *e = &journal[i];
@@ -479,7 +479,7 @@ static void line_texture(int id, int side, int part, int name)
     for (int i = 0; i < _g->numlines; i++)
     {
         const line_t *l = &_g->lines[i];
-        if (l->const_special != ZDOOM_LINE || lines[(unsigned short)l->tag].id != id || l->sidenum[side] == NO_INDEX) continue;
+        if (l->const_special != ZDOOM_LINE || lines[(unsigned short)l->tag - 1].id != id || l->sidenum[side] == NO_INDEX) continue;
         if (l->sidenum[side] >= _g->nummutablesides)
         {
             if (!again) printf("zdoom: side %d of line %d cannot change\n", side, id);
