@@ -9,6 +9,7 @@
 #                 that the game stands on, and its tools/vpc checks and packs the program. `cargo vpc setup` there gets the Rust compiler
 #   PREFIX=/path  the C compiler with its C library, picolibc (docs/TOOLCHAIN.md)
 #   THUMBNAIL=/path/to/a.png  the picture the camera's launcher shows, 96 x 72
+#   CLOSING=0     without the picture that closes while POWER is held: 30 KB more memory (MYHOUSE needs them)
 #   TOUR=8        for tests: the game plays itself, 8 seconds in each map (port/tour.c)
 #   BENCH=1       for tests: times the drawing of some views of E1M1 (port/bench.c)
 #   ONE_MAP=1     for the data of tools/pack_map.py: starts in the map, without the title, and again there after the exit
@@ -75,7 +76,7 @@ $(BUILD)/doom-linked.elf: $(OBJECTS) $(LIBRARY) $(SCRIPT)
 # Cargo knows what to build again. Its settings for the camera are those of rust-sdk/, and they call vpc.
 $(LIBRARY): FORCE
 	cd $(VPC) && cargo build --release --quiet --manifest-path tools/vpc/Cargo.toml
-	cd $(PLATFORM) && cargo build --quiet
+	cd $(PLATFORM) && cargo build --quiet $(if $(filter 0,$(CLOSING)),--no-default-features)
 
 $(BUILD)/doom/%.c.o: %.c Makefile | $(BUILD)/doom
 	$(CC) $(CFLAGS) $(if $(filter i_main.c,$(notdir $<)),-Dmain=doom_main) -MMD -MP -c $< -o $@

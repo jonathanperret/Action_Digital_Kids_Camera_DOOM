@@ -5,7 +5,8 @@
 
 The house is in fourteen parts, one of them in the camera's memory at a time; DOOM II's MAP02 follows as the fifteenth map, as in the original. PARTS below says what each part has, by
 the numbers that tools/udmf_areas.py --list gives to the areas. zdbsp is github.com/ZDoom/zdbsp, GbaWadUtil the converter of GBADoom, which wad/README.md
-tells how to build. The file has material of DOOM II in it: it is for who has that game, and not to be passed on. (Needs PIL and numpy.)
+tells how to build. The file has material of DOOM II in it: it is for who has that game, and not to be passed on.
+Beside it, myhouse.png is the picture for the camera's list of programs. (Needs PIL and numpy.)
 """
 import argparse
 import concurrent.futures
@@ -59,7 +60,7 @@ def main():
     with concurrent.futures.ThreadPoolExecutor(5) as pool:
         list(pool.map(lambda p: tool('udmf_areas.py', a.pk3, 'house.wad', *p[1].split(), '--out', p[0]), zip(maps, PARTS)))
     tool('doom_to_udmf.py', a.game, 'MAP02', maps[-1])
-    tool('title_picture.py', a.pk3, a.game, work / 'title.lmp')
+    tool('title_picture.py', a.pk3, a.game, work / 'title.lmp', '--thumbnail', a.out.with_suffix('.png'))
     plain, nodes, converted = (work / f'{n}.wad' for n in ('plain', 'nodes', 'converted'))
     print(tool('udmf_to_iwad.py', *(x for m in maps for x in ('--map', m)), '--base', TOOLS.parent / 'wad/shareware/doom1.wad', '--game', a.game, '--out', plain))
     run(a.zdbsp.resolve(), '-R', '-s', '60', '-t', '-o', nodes, plain)

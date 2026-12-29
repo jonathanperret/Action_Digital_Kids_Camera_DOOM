@@ -43,7 +43,7 @@ def main():
     for old in (elf, build / 'doom/input_vision211646.c.o'):
         old.unlink(missing_ok=True)
     cc = a.cc.resolve()
-    subprocess.run(['make', '-j6', '-C', FIRMWARE, f'VPC={vpc}', f'CC={cc}', f'SIZE={a.size.resolve() if a.size else cc.with_name(cc.name[:-3] + "size")}', 'BUILD=build-walk', 'ONE_MAP=1', 'WAD_KB=2512',
+    subprocess.run(['make', '-j6', '-C', FIRMWARE, f'VPC={vpc}', f'CC={cc}', f'SIZE={a.size.resolve() if a.size else cc.with_name(cc.name[:-3] + "size")}', 'BUILD=build-walk', 'ONE_MAP=1', 'CLOSING=0', 'WAD_KB=2512',
                     'DRAWSEGS=768', f'MUSIC_WAD={a.doom2.resolve()}', f'SCRIPT={script}',
                     f'EXTRA_CFLAGS=-DWAD_FILE=\\"APPS/myhouse.wad\\" -DMAXOPENINGS=3520 -include {header}', 'build-walk/doom.elf'], check=True, stdout=subprocess.DEVNULL)
 
