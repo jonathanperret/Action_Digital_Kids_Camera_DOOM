@@ -50,12 +50,17 @@
 #include "d_englsh.h"
 #endif
 
-/* The strings DeHackEd can replace, from the GBATEXT lump (read by
- * P_InitInfoTables): D_TEXT(GOTARMOR), or D_TEXTNUM(n) for a textnum_t.
- * Uses _g (global_data.h). */
+/* The strings of deh_text.h: D_TEXT(GOTARMOR), or D_TEXTNUM(n) for a textnum_t.
+ * Changed for the JT5295 port: in the program (info.c), not in a GBATEXT lump; but in that lump,
+ * read by P_InitInfoTables(), with a file of tools/pack_map.py (DOOM_ONE_MAP). */
 #include "deh_text.h"
 
+#if DOOM_ONE_MAP
 #define D_TEXTNUM(n) ((const char*)_g->text + _g->text[n])
+#else
+extern const char* const deh_texts[NUMTEXTS];
+#define D_TEXTNUM(n) (deh_texts[n])
+#endif
 #define D_TEXT(id)   D_TEXTNUM(TXT_##id)
 
 /* Note this is not externally modifiable through DEH/BEX

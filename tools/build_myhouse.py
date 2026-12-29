@@ -4,7 +4,7 @@
     python3 tools/build_myhouse.py myhouse.pk3 doom2.wad myhouse.wad --zdbsp ZDBSP --converter GBAWADUTIL [--work DIR]
 
 The house is in fourteen parts, one of them in the camera's memory at a time; DOOM II's MAP02 follows as the fifteenth map, as in the original. PARTS below says what each part has, by
-the numbers that tools/udmf_areas.py --list gives to the areas. zdbsp is github.com/ZDoom/zdbsp, GbaWadUtil the converter of GBADoom, which wad/README.md
+the numbers that tools/udmf_areas.py --list gives to the areas. zdbsp is github.com/ZDoom/zdbsp, GbaWadUtil the converter of GBADoom, which docs/MYHOUSE.md
 tells how to build. The file has material of DOOM II in it: it is for who has that game, and not to be passed on.
 Beside it, myhouse.png is the picture for the camera's list of programs. (Needs PIL and numpy.)
 """

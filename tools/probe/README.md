@@ -10,5 +10,5 @@ in the companion SDK repository), not part of this build; it is kept here as the
 * DAC DMA rate, and the next-block queue (tests E2, E3)
 * palette-to-NV21 conversion time and display frame time (test F)
 
-Build it in the SDK with `make EXAMPLE=doom-probe HEAP_SIZE=12288` and launch it with `tools/launch.sh path/to/doom-probe.manifest.json`.
+Build it in the SDK with `make EXAMPLE=doom-probe HEAP_SIZE=12288` and launch it with [`tools/launch.sh`](https://github.com/jonathanperret/Action_Digital_Kids_Camera_DOOM/blob/main/tools/launch.sh) of the branch `main`: `tools/launch.sh path/to/doom-probe.manifest.json`.
 The version here runs the last experiment configuration (audio queue, SD); the earlier tests are still in the file, marked unused.

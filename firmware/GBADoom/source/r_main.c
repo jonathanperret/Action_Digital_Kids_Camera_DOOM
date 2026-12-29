@@ -51,8 +51,11 @@
 // R_Init
 //
 
+void R_RoomForOpenings(short *at, int count);
+
 void R_Init (void)
 {
+    R_RoomForOpenings(NULL, 0);     /* the engine's own, unless the loader gives more */
     lprintf("R_InitData");
     R_InitData();
     lprintf("R_InitPlanes");

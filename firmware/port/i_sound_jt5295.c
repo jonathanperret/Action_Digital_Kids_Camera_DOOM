@@ -13,8 +13,8 @@
  * The speaker's own level is that of the camera's settings, which the platform library reads when the card is mounted. The two levels of the game's
  * sound menu apply here, in the mixer.
  *
- * Sample data is not copied: DOOM's DS* lumps are read straight out of the WAD in RAM. The game data has the sounds
- * at the rate of the converted file (tools/pack_upstream.py), mixed here at 16 kHz.
+ * Sample data is not copied: DOOM's DS* lumps are read straight out of the WAD in RAM. They keep the rate of doom1.wad, 11,025 Hz
+ * (one of them 22,050), and port/wad.c has made them signed.
  */
 #include <stdint.h>
 #include <string.h>
@@ -39,7 +39,7 @@ const int snd_samplerate = 16000;
 #define NUM_CHANNELS   MAX_CHANNELS
 
 typedef struct {
-    const uint8_t *data;      /* signed 8-bit PCM inside the WAD (GbaWadUtil) */
+    const uint8_t *data;      /* signed 8-bit PCM inside the WAD (port/wad.c) */
     uint32_t       len;       /* samples */
     uint32_t       pos;       /* 16.16 */
     uint32_t       step;      /* 16.16 increment per output sample */
@@ -54,7 +54,7 @@ static unsigned next_block;
 static int      lump_cache[NUMSFX];
 static int32_t  musbuf[MIX_BLOCK] DOOM_BUFFER;   /* the music of one block, summed with the effects in mix_block() */
 
-/* A DOOM sound lump: 8-byte header, then unsigned 8-bit PCM.
+/* A DOOM sound lump: 8-byte header, then signed 8-bit PCM.
  *   +0 u16 format (3)   +2 u16 sample rate   +4 u32 sample count */
 static int lump_of(int sfxid)
 {

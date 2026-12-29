@@ -44,7 +44,7 @@ extern const doom_iwad_header_t doom_iwad_header;
 extern const unsigned char doom_iwad[] __attribute__((aligned(32)));
 #define doom_iwad_len (doom_iwad_header.length)
 #else
-/* Changed for the JT5295 port: port/wad.c reads a WAD written by GbaWadUtil -out from the memory card. */
+/* Changed for the JT5295 port: port/wad.c converts doom1.wad from the memory card while it loads it. */
 extern const unsigned char *const doom_iwad;
 extern const unsigned int doom_iwad_len;
 #endif

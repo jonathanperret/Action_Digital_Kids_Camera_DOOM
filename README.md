@@ -1,27 +1,33 @@
 # DOOM on two Action digital camera's for kids
 
-> **This branch, `upstream-2026`, builds for one camera: the Vision Print Camera 211646.** The engine is GBADoom at commit
+> **This branch builds for one camera: the Vision Print Camera 211646.** The engine is GBADoom at commit
 > [`7763f5f`](https://github.com/doomhack/GBADoom/commit/7763f5f), drawing the screen's 320 x 240 one to one: DOOM's original status bar of 320 x 32, and above it a 3D
 > view of 320 x 208 (160 columns two pixels wide) with a vertical projection of 192, which has DOOM's intended 4:3 proportions. The title, the menus, the intermission and
 > the end screens are DOOM's own 320 x 200, centred. The game is C, but nothing under it is: start-up, clock,
 > screen, sound, keys, USB link, heap and the way back to the launcher are the Rust library `rust-sdk/doom-platform` of
 > [vision-print-cam](https://github.com/jonathanperret/vision-print-cam), through its one header, `platform.h`.
 >
-> The game data, all nine levels of the shareware episode, is `APPS/doom.wad` on the memory card, read a level at a time
-> ([wad/README.md](wad/README.md)); saved games and settings are in `APPS/doom.sav`, in the format of the earlier branches. The program runs from RAM. No recorded games, and the original
-> `doom1.wad` is not read on the camera.
+> The game data is id Software's own `doom1.wad`, the shareware episode, in the folder `APPS` of the memory card: the program converts it to what the engine reads, a level
+> at a time ([wad/README.md](wad/README.md)). Saved games and settings are in `APPS/doom.sav`, in the format of the earlier branches. The program runs from RAM. No recorded games.
 >
-> To build both files: `make -C doom/image` in vision-print-cam, or `make VPC=/path/to/vision-print-cam PREFIX=/path/to/the/C/compiler` in `firmware/`.
+> To build it: `make -C doom/image` in vision-print-cam, or `make VPC=/path/to/vision-print-cam PREFIX=/path/to/the/C/compiler` in `firmware/`.
 > `make BENCH=1` times six fixed views (`firmware/port/bench.c`); `make TOUR=5` plays through the nine levels by itself (`firmware/port/tour.c`);
+> `make check` runs the loader of `doom1.wad` on the computer, damaged files included, under the address sanitizer;
 > [tools/view_tables.py](tools/view_tables.py) makes the renderer's tables for the size of the view.
 >
-> MYHOUSE.WAD (Steve Nelson's `myhouse.pk3`), in parts that are in memory one at a time: [tools/build_myhouse.py](tools/build_myhouse.py) makes its data file from the PK3 and
-> `doom2.wad`, and `make ONE_MAP=1 CLOSING=0 THUMBNAIL=myhouse.png WAD_KB=2512 DRAWSEGS=768 MUSIC_WAD=doom2.wad "EXTRA_CFLAGS=-DWAD_FILE=\\\"APPS/myhouse.wad\\\""` the program. Doors that swing there rise here.
-> [tools/walk/walk.py](tools/walk/walk.py) walks it from the start to the exit in the emulator, by itself; it takes about six minutes and is run by hand, not with the tests.
+> **MYHOUSE.WAD**, Steve Nelson's map for DOOM II, plays on the camera too, with `make MYHOUSE=1`
+> and a data file made from his `myhouse.pk3` and your own `doom2.wad`:
+> [docs/MYHOUSE.md](docs/MYHOUSE.md). Without `MYHOUSE=1` the build is the DOOM described above.
 >
-> The two cameras below, which need the C SDK, are on the other branches; the rest of this page, `docs/`, and the
-> scripts of `tools/` that launch, install or talk to those builds (all but `pack_upstream.py`, `wad_trim.py`, `view_tables.py`, `music/`, `e1maps/` and
+> The two cameras below, which need the C SDK, are on the other branches, with the scripts that launch and install their builds
+> ([`main`](https://github.com/jonathanperret/Action_Digital_Kids_Camera_DOOM/blob/main/README.md)); the rest of this page, `docs/`, and the
+> scripts of `tools/` that talk to those builds (all but `view_tables.py`, `music/`, those of
+> [docs/MYHOUSE.md](docs/MYHOUSE.md) and
 > `tests/`) are about them. `tools/camtest.py` of vision-print-cam presses the keys and takes pictures of the screen here.
+>
+> **Portals.** A line of type 244 (Boom's silent line teleporter) shows what is behind the other line of its tag, and one walks through without noticing. In a view, up to three
+> are seen one behind another (`make DEPTH=`). Behind each line there must be a sector deep enough for the player's radius; shots, sight and sound do not go through.
+> `make MAP=../wad/portals/portals.wad` puts a small map of our own with two of them in the program instead of E1M1 (`tools/portal_map.py` makes it).
 
 <img src="images/doom-ingame-on-hardware.jpg" width="440" alt="DOOM running on both cameras">
 
@@ -203,68 +209,16 @@ board); the Vision keeps everything in the runtime window so that its SPI image 
 scaling, text layout, button timing, print on/off) are in `firmware/boards/<board>/doom_board.h`; the SDK's own board file is
 `boards/<board>/board.h` of the SDK (a different name on purpose: both are on the include path).
 
-The WAD is built from the reference port's processed E1M1 WAD with [`tools/wad_trim.py`](tools/wad_trim.py); the result,
+The WAD is built from the reference port's processed E1M1 WAD with `tools/wad_trim.py`; the result,
 `wad/doom1_e1m1.wad`, is in the repository.
 
 ---
 
-## Flashing 
+## Flashing
 
-> [!NOTE]
-> The quick flash guide assumes the Vision camera,
-> dissassembly is required for the Silvergear camera to force it into BootROM mode; in the stock firmware the camera will not accept entering into MSC mode 
-> for the BootROM entrypoint as it will shut off immediately and refuse to power on when USB power is present.
-> See [FLASHING.md](docs/FLASHING.md) for more details. 
-
-### 1. Plug the camera into a computer
-
-Any USB data cable. Plugging in a powered-on camera puts the stock firmware into mass-storage mode, which accepts the vendor
-commands that enter the BootROM loader.
-
-<img src="images/action-camera-msc-mode.jpg" width="330" alt="The camera in USB mode, waiting for commands">
-
-### 2. Run it from RAM (nothing is written to flash)
-
-```sh
-tools/launch.sh --reclaim-jpeg-ram     # Vision from stock firmware; launches firmware/build/doom.manifest.json
-tools/load_wad.py wad/doom1_e1m1.wad   # development shortcut: send the WAD over USB instead of using an SD card
-```
-
-`--reclaim-jpeg-ram` is needed when the camera still runs its stock firmware: the engine goes where the stock firmware keeps data, and
-the launcher refuses to overwrite it unless you ask (it saves that RAM to a `jpeg-ram-before-*.bin` file first). It is not needed when the
-camera already runs an SDK image.
-
-For the **Silvergear**, build it with `make BOARD=silvergear-3222882` and launch it with `BOARD=silvergear-3222882 tools/launch.sh` (see
-[docs/FLASHING.md](docs/FLASHING.md) for getting it into the loader). With **more than one camera** plugged in the script does not guess:
-name the USB port, `USB_PORT=5-1 BOARD=silvergear-3222882 tools/launch.sh` (`lsusb -t` shows it). The other tools take `--port` and,
-for the ones that read the build's ELF, `--board silvergear-3222882`.
-
-Power-cycle the camera to get the old firmware back. For the SD card, copy `wad/doom1_e1m1.wad` to the **root of the card as
-`DOOM.WAD`** (FAT or exFAT).
-
-### 3. Make it permanent (optional)
-
-```sh
-python3 tools/spi_pack.py --original dumps/flash.bin --manifest firmware/build/doom.manifest.json \
-        --wad wad/doom1_e1m1.wad --output build-spi/doom.spi.bin
-tools/install.sh build-spi/doom.spi.bin
-```
-
-`install.sh` launches the flash driver over USB, **reads the whole chip into a backup first**, and only writes after you type
-`install`. **Read [docs/FLASHING.md](docs/FLASHING.md) before you do this**, especially the part about getting back.
-
-> [!NOTE]
-> The Vision image (new SDK, TinyUSB) was installed and cold-booted on one Vision on 2026-11-11 (WAD from the SD card) and the camera was then put
-> back to its original firmware with `debug flash install dumps/flash.bin`. It is the SDK's first TinyUSB cold boot on a Vision, so take the backup
-> (`install.sh` does) and keep the BootROM method in mind.
-
-For the **Silvergear** use its own script (it reads the whole 4 MiB chip twice, packs the image on top of that read, shows the hashes and
-asks before it writes). The camera has to be running an SDK image on USB (a DOOM launched with `tools/launch.sh` is one):
-
-```sh
-make -C firmware BOARD=silvergear-3222882
-USB_PORT=5-1 tools/install_silvergear.sh
-```
+The builds of the two cameras, and the scripts that run them from RAM or install them in the flash, are on the branch `main`: see
+[its README](https://github.com/jonathanperret/Action_Digital_Kids_Camera_DOOM/blob/main/README.md#flashing) and [its docs/FLASHING.md](https://github.com/jonathanperret/Action_Digital_Kids_Camera_DOOM/blob/main/docs/FLASHING.md). Putting a saved flash back, and a camera that does not
+start, are in [docs/FLASHING.md](docs/FLASHING.md) here too.
 
 ---
 
@@ -279,8 +233,8 @@ firmware/          the DOOM firmware, standalone build
   GBADoom/         vendored engine + engine-patches.diff
   linker/          the memory map
 toolchain/         build script + patches for the OpenRISC GCC / binutils / picolibc
-tools/             launch / install / rescue scripts, the vendored apxtool host library (python/, see python/VENDORED.md) and the SPI flasher payload (flasher/),
-                   WAD trimmer, screenshot and key-injection helpers
+tools/             rescue script, the vendored apxtool host library (python/, see python/VENDORED.md) and the SPI flasher payload (flasher/),
+                   tables of the renderer, music, tests
 wad/               trimmed shareware WAD
 dumps/             stock firmware and BootROM
 docs/              hardware notes, SoC identification, flashing, toolchain and porting guides
@@ -315,6 +269,10 @@ SDK (`appotech-sdk`) remains MIT so it can be reused in other projects. See [LIC
 
 The contents of `dumps/` are neither ours nor GPL - they are the vendor's stock firmware, included so the reverse engineering
 can be checked. See [dumps/README.md](dumps/README.md).
+
+MYHOUSE.WAD is by Steve Nelson, under the
+[Creative Commons Attribution 4.0 licence](https://creativecommons.org/licenses/by/4.0/); what is
+changed in it is in [docs/MYHOUSE.md](docs/MYHOUSE.md).
 
 ## Disclaimer
 
